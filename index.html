@@ -369,7 +369,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <div class="scorebug" id="scoreBug" hidden aria-live="polite"></div>
       <div class="exporting" id="exportOverlay" hidden></div>
       <div class="drop" id="drop">
-        <p>把比賽影片拖進來，或從電腦（含 Google Drive 桌面版同步資料夾）選檔。影片只在瀏覽器裡播放，不會上傳；載入後會在本機分析音軌切出回合，畫面判讀仍由你按鍵記分。</p>
+        <p>把比賽影片拖進來，或從電腦（含 Google Drive 桌面版同步資料夾）選檔。影片只在瀏覽器裡播放，不會上傳；每一分由你看畫面、按鍵記分。</p>
         <div class="row" style="justify-content:center">
           <button class="btn" id="pickVideoBtn" type="button">選擇影片檔</button>
           <input type="file" id="videoFile" accept="video/*" hidden>
@@ -380,7 +380,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
     <div class="timeline" id="timeline" title="點擊跳轉"><canvas id="tlCanvas"></canvas></div>
     <div class="tl-meta cap">
       <span class="mono" id="tcur">00:00.0</span>
-      <span id="tlInfo">上層局次．中層每分（紅向上＝我得分、黑向下＝對手得分、淡紅底＝關鍵分）．下層擊球聲</span>
+      <span id="tlInfo">上層局次．中層每分（紅向上＝我得分、黑向下＝對手得分、淡紅底＝關鍵分）</span>
       <span class="mono" id="tdur">00:00.0</span>
     </div>
     <div class="vctl">
@@ -439,8 +439,8 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <div class="row" style="justify-content:space-between;align-items:baseline"><h3>怎麼用</h3><button class="btn small" id="helpClose" type="button">知道了</button></div>
       <p class="lead">看自己的比賽影片，每一分按兩個鍵，其他交給頁面。影片和紀錄都留在你的電腦。</p>
       <div class="steps">
-        <div class="hstep"><div class="no">1</div><div><b>拖入影片，選誰先發球</b><p>音軌會自動切出每段回合。影片從中途錄的話，把開始前的大局比分填上。</p></div></div>
-        <div class="hstep"><div class="no">2</div><div><b>邊看邊按</b><p>回合結束畫面自動停。按 <kbd>A</kbd> 我得分或 <kbd>L</kbd> 對手得分，再按 <kbd>Q</kbd> 主動得分、<kbd>W</kbd> 受迫失誤或 <kbd>E</kbd> 非受迫失誤；自己失誤再選一個原因。有建議時按 <kbd>Enter</kbd>。停錯地方按 <kbd>Space</kbd> 略過。</p></div></div>
+        <div class="hstep"><div class="no">1</div><div><b>拖入影片，選誰先發球</b><p>影片從中途錄的話，把開始前的大局比分填上。</p></div></div>
+        <div class="hstep"><div class="no">2</div><div><b>邊看邊按</b><p>一分打完，按 <kbd>A</kbd> 我得分或 <kbd>L</kbd> 對手得分（不用先暫停），再按 <kbd>Q</kbd> 主動得分、<kbd>W</kbd> 受迫失誤或 <kbd>E</kbd> 非受迫失誤；自己失誤再選一個原因。擦網重發不用記。記錯了點逐分紀錄那一列就能改。</p></div></div>
         <div class="hstep"><div class="no">3</div><div><b>看分析、剪好球</b><p>〔分析〕看重點與每局走勢，點任何一分影片跳過去。看到好球按 <kbd>H</kbd>，想補備註按 <kbd>N</kbd>。好球集一鍵輸出。</p></div></div>
       </div>
       <div class="keys">
@@ -452,7 +452,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
         <span><kbd>P</kbd></span><span>慢速重播這段回合</span>
         <span><kbd>Backspace</kbd></span><span>復原上一分</span>
       </div>
-      <p class="cap" style="margin:0">完整鍵位在影片下方「快捷鍵一覽」。手機沒鍵盤：每個鍵都有對應按鈕。拍數不準或回合切得亂：〔比賽資料〕的進階設定調音訊靈敏度。</p>
+      <p class="cap" style="margin:0">完整鍵位在影片下方「快捷鍵一覽」。手機沒鍵盤：每個鍵都有對應按鈕。</p>
     </div>
     <div class="banner" id="libBanner" hidden role="status"></div>
     <div class="setup" id="setupCard" hidden>
@@ -699,13 +699,14 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
           <span class="cap">換局換邊後對應會自動翻轉；回合已併入自動暫停與時間軸</span></div>
       </div>
       <details class="adv" id="advBox">
-        <summary>進階：音訊靈敏度、備註詢問、標註效率</summary>
+        <summary>進階：擊球聲切回合、備註詢問、標註效率</summary>
         <div class="grid" style="gap:12px;margin-top:12px">
+          <label class="ck" style="display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--pp-ink-sub);cursor:pointer"><input type="checkbox" id="audioOn">用擊球聲切回合、自動暫停（預設關閉；場地吵、旁邊有別桌時切不準）</label>
           <div class="row">
             <label class="f" style="min-width:160px">音訊靈敏度<select id="sensSel"><option value="0.25">低（手機收音小）</option><option value="0.35" selected>中（一般）</option><option value="0.5">高（轉播雜音多）</option></select></label>
             <button class="btn" id="btnReanalyze" type="button" disabled>重新分析音軌</button>
           </div>
-          <span class="cap" id="onsetInfo">本機影片載入後自動分析音軌。拍數不準或回合切得亂，換一個靈敏度再分析。</span>
+          <span class="cap" id="onsetInfo">擊球聲判讀已關閉。</span>
           <label class="ck" style="display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--pp-ink-sub);cursor:pointer"><input type="checkbox" id="askNote">我方得分後自動跳出備註欄（關閉時每顆自己贏的球少按一鍵，想寫再按 N）</label>
           <div>
             <h3>標註效率</h3>
@@ -1247,8 +1248,24 @@ function groupRallies(hits, gap, minHits){
   if (n >= minHits) out.push({start, end: prev, hits: n});
   return out;
 }
+/* 擊球聲判讀開關（v10.5 起預設關閉：吵雜場地切不準）。關閉時不分析、不自動暫停；匯入的回合檔不受影響 */
+const audioOn = () => $('audioOn').checked;
+function audioOffState(){
+  audioJob++;
+  if (onsets && onsets.engine === 'web-audio'){ onsets = null; autoPauseIdx = -1; showRallyControls(false); if (match.td) mergeTdIntoOnsets(); }
+  $('onsetInfo').textContent = '擊球聲判讀已關閉。'; $('btnReanalyze').disabled = true;
+  if (!onsets && P.loaded) $('tlInfo').textContent = '上層局次．中層每分（紅向上＝我得分、黑向下＝對手得分、淡紅底＝關鍵分）';
+  drawTimeline();
+}
+try { $('audioOn').checked = localStorage.getItem(LS_KEY + ':audio') === '1'; } catch(e){}
+$('audioOn').addEventListener('change', () => {
+  try { localStorage.setItem(LS_KEY + ':audio', audioOn() ? '1' : '0'); } catch(e){}
+  if (audioOn()){ if (lastVideoFile) analyzeAudio(lastVideoFile); else $('onsetInfo').textContent = '已開啟。載入影片後會分析擊球聲。'; }
+  else audioOffState();
+});
 async function analyzeAudio(file, force){
   if (!file) return;
+  if (!audioOn()){ audioOffState(); return; }
   const job = ++audioJob; const sens = +($('sensSel').value || 0.35);
   const info = $('onsetInfo'), tl = $('tlInfo');
   $('btnReanalyze').disabled = true;
