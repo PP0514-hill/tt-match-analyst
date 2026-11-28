@@ -662,6 +662,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <label class="f">比賽名稱<input type="text" id="mTitle" placeholder="例：2026-09 週末練習賽"></label>
       <div class="row" style="align-items:stretch">
         <label class="f" style="flex:1">日期<input type="date" id="mDate"></label>
+        <label class="f" style="flex:1">我的名字<input type="text" id="mMe" placeholder="我" autocomplete="off"></label>
         <label class="f" style="flex:1">對手代號<input type="text" id="mOpp" placeholder="例：右手橫板 B"></label>
       </div>
       <label class="f">備註<input type="text" id="mNote" placeholder="場地、器材、狀態……"></label>
@@ -781,10 +782,12 @@ let autoPauseIdx = -1, prevT = 0;   // 自動暫停：上次暫停的回合序�
 let videoName = '';
 let isSample = false;
 
+/* 我的名字：顯示在計分表與比分板；記在這台電腦，開新比賽沿用 */
+function myName(){ try { return localStorage.getItem(LS_KEY + ':myname') || '我'; } catch(e){ return '我'; } }
 function newMatch(){
   return {
     schema:'tt-match/2', id: 'm' + Date.now().toString(36),
-    meta:{title:'', date:new Date().toISOString().slice(0,10), opponent:'', best_of:5, game_to:11, first_server:'me', note:'', me:'我', start_games_me:0, start_games_op:0,
+    meta:{title:'', date:new Date().toISOString().slice(0,10), opponent:'', best_of:5, game_to:11, first_server:'me', note:'', me:myName(), start_games_me:0, start_games_op:0,
           mode:'singles', partner:'', opp1:'', opp2:'', d_first_server:'me', d_first_receiver:'o1'},   // v2：雙打欄位；d_first_* 是「第一個有紀錄的局」的首發與首接（球員代碼）
     reflections:{},
     game_first_server_override:{},   // 單打：{gameNo: 'me'|'op'}
@@ -2262,7 +2265,7 @@ function pointStart(rows, i){
 }
 
 /* ---------- meta form ---------- */
-const metaFields = {mTitle:'title', mDate:'date', mOpp:'opponent', mBestOf:'best_of', mGameTo:'game_to', mNote:'note', dPartner:'partner', dOpp1:'opp1', dOpp2:'opp2'};
+const metaFields = {mTitle:'title', mDate:'date', mMe:'me', mOpp:'opponent', mBestOf:'best_of', mGameTo:'game_to', mNote:'note', dPartner:'partner', dOpp1:'opp1', dOpp2:'opp2'};
 const NUM_META = new Set(['best_of','game_to','start_games_me','start_games_op']);
 function fillMeta(){ for (const [id,k] of Object.entries(metaFields)) $(id).value = match.meta[k] ?? ''; }
 for (const [id,k] of Object.entries(metaFields)) $(id).addEventListener('input', e => {
@@ -2272,7 +2275,8 @@ for (const [id,k] of Object.entries(metaFields)) $(id).addEventListener('input',
     match.meta.title = ''; match.meta.opponent = ''; match.meta.note = ''; isSample = false; pending = null;
     toast('已清除範例資料，設定會套用到你的新比賽');
   }
-  match.meta[k] = NUM_META.has(k) ? Math.max(0, +e.target.value || 0) : e.target.value; clampStartGames(); save(); fillMeta(); renderAll(); });
+  match.meta[k] = NUM_META.has(k) ? Math.max(0, +e.target.value || 0) : e.target.value; clampStartGames();
+  if (k === 'me'){ try { localStorage.setItem(LS_KEY + ':myname', e.target.value.trim()); } catch(err){} } save(); fillMeta(); renderAll(); });
 /* 開始前大局不能已經分出勝負 */
 function clampStartGames(){
   const need = match.meta.best_of ? Math.ceil(match.meta.best_of / 2) : Infinity;
