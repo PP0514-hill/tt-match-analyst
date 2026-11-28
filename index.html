@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ECEAE5">
-<!-- built 2026-10-29 from tt-match-analyst.html -->
+<!-- built 2026-11-28 from tt-match-analyst.html -->
 <title>再來一顆｜桌球逐分復盤</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -80,14 +80,19 @@ kbd{font-family:var(--pp-font-mono);font-size:12px;border:var(--bw) solid var(--
 .stage{background:#141311;border-radius:var(--r-card);position:relative;aspect-ratio:16/9;width:100%;max-height:calc(100dvh - var(--top-h) - 230px);min-height:180px;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .stage video{width:100%;height:100%;display:block;background:#141311}
 /* 影片左上角的即時比分 */
-.scorebug{position:absolute;top:10px;left:10px;z-index:2;pointer-events:none;background:rgba(20,19,17,.78);color:#fff;border-radius:6px;padding:6px 12px;display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.2;white-space:nowrap;max-width:calc(100% - 20px);overflow:hidden}
-.scorebug>span{white-space:nowrap}
-.scorebug .g{overflow:hidden;text-overflow:ellipsis}
-.scorebug .pts{font-family:var(--pp-font-mono);font-size:22px;font-weight:500;letter-spacing:.02em}
-.scorebug .g{color:#CFCBC3}
-.scorebug .srv{width:6px;height:6px;border-radius:50%;background:var(--pp-accent);display:inline-block;vertical-align:middle;margin:0 4px;visibility:hidden}
+/* 轉播式計分表：左下角兩列，名字｜局數｜當局比分；發球方前面一個點 */
+.scorebug{position:absolute;left:12px;bottom:12px;z-index:2;pointer-events:none;color:#fff;font-size:14px;line-height:1;max-width:calc(100% - 24px)}
+.scorebug .cap2{display:inline-block;background:rgba(20,19,17,.78);color:#CFCBC3;font-size:11px;padding:4px 8px;border-radius:4px 4px 0 0;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.scorebug table{border-collapse:collapse;border-radius:0 4px 4px 4px;overflow:hidden}
+.scorebug td{padding:0;height:30px;vertical-align:middle}
+.scorebug .nm{background:rgba(30,42,68,.9);padding:0 14px 0 8px;min-width:96px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scorebug tr+tr td{border-top:1px solid rgba(255,255,255,.12)}
+.scorebug .gm,.scorebug .pt{width:34px;text-align:center;font-family:var(--pp-font-mono);font-size:18px;font-weight:500}
+.scorebug .gm{background:#F3F1EC;color:#232220}
+.scorebug .pt{background:var(--pp-accent);color:#fff}
+.scorebug .srv{width:6px;height:6px;border-radius:50%;background:#E8A598;display:inline-block;vertical-align:middle;margin-right:6px;visibility:hidden}
 .scorebug .srv.on{visibility:visible}
-@media(max-width:600px){.scorebug{top:6px;left:6px;padding:4px 8px;font-size:12px;gap:8px}.scorebug .pts{font-size:18px}.scorebug .sr{display:none}}
+@media(max-width:600px){.scorebug{left:6px;bottom:6px;font-size:12px}.scorebug td{height:24px}.scorebug .nm{min-width:64px;max-width:110px;padding:0 8px 0 6px}.scorebug .gm,.scorebug .pt{width:26px;font-size:15px}.scorebug .sr{display:none}}
 /* 怎麼用 */
 .help{display:grid;gap:20px}
 .help .lead{font-size:16px;line-height:1.7;margin:0}
@@ -1000,7 +1005,10 @@ function renderScoreBug(rows, idx){
   if (isDoubles()){ if (idx >= 0 && idx < rows.length){ sp = rows[idx].serverP; rp = rows[idx].receiverP; } else { sp = d.serverP; rp = d.receiverP; } }
   const nameMe = isDoubles() ? `${esc(match.meta.me||'我')}／${esc(match.meta.partner||'搭檔')}` : esc(match.meta.me||'我');
   const nameOp = isDoubles() ? `${esc(match.meta.opp1||'對手1')}／${esc(match.meta.opp2||'對手2')}` : esc(match.meta.opponent||'對手');
-  sb.innerHTML = `<span><span class="srv ${srv==='me'&&!d.matchOver?'on':''}"></span>${nameMe}</span><span class="pts">${a}–${b}</span><span>${nameOp}<span class="srv ${srv==='op'&&!d.matchOver?'on':''}"></span></span><span class="g">第 ${g} 局 · 局 ${gm}–${go}${sp && !d.matchOver ? `<span class="sr"> · ${esc(playerName(sp))} 發 → ${esc(playerName(rp))}</span>` : ''}${review?' · 回看':''}</span>`;
+  const row = (name, side, games, pts) => `<tr><td class="nm"><span class="srv ${srv===side&&!d.matchOver?'on':''}"></span>${name}</td><td class="gm">${games}</td><td class="pt">${pts}</td></tr>`;
+  const cap = `第 ${g} 局${sp && !d.matchOver ? `<span class="sr"> · ${esc(playerName(sp))} 發 → ${esc(playerName(rp))}</span>` : ''}${review ? ' · 回看' : ''}`;
+  sb.dataset.score = `${a}–${b}`; sb.dataset.games = `${gm}–${go}`;
+  sb.innerHTML = `<div class="cap2">${cap}</div><table>${row(nameMe, 'me', gm, a)}${row(nameOp, 'op', go, b)}</table>`;
 }
 /* 回合結束自動暫停：播放頭越過某段回合 end＋0.8s 時暫停，只問誰得分。已記錄過的回合、目前正在輸入時不觸發。 */
 function checkAutoPause(t){
