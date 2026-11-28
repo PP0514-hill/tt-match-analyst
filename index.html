@@ -224,6 +224,8 @@ details.adv>summary{cursor:pointer;font-size:13px;color:var(--pp-ink-sub)}
 .starbtn:hover{background:var(--pp-bg-card-sub);color:var(--pp-ink-sub)}
 .starbtn.on{color:var(--pp-accent)}
 @media(pointer:coarse){.starbtn{font-size:18px;padding:6px 8px}}
+.log .fixcell{cursor:pointer}
+.log .fixcell:hover{text-decoration:underline dotted var(--pp-ink-hint)}
 .log .notecell{max-width:220px;overflow:hidden;text-overflow:ellipsis;cursor:text}
 .log .notecell:hover{text-decoration:underline dotted var(--pp-ink-hint)}
 .log .notecell:empty::before,.log .notecell.blank::before{content:'＋ 原因／備註';color:var(--pp-ink-hint)}
@@ -405,7 +407,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <span><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd></span><span>結束方式：主動得分／受迫失誤／非受迫失誤</span>
       <span><kbd>R</kbd> <kbd>T</kbd></span><span>發球得分（含對方吃發球）／發球失誤；依當分發球方自動判定可用哪一個</span>
       <span><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd></span><span>我方失誤原因：步法沒到／旋轉判斷錯／選擇太冒進／純執行失誤／其他（手寫）</span>
-      <span><kbd>N</kbd></span><span>編輯播放頭所在那一分的原因與備註（回頭看也能改）；逐分紀錄的「原因／備註」格直接點也可以。預設我方得分後不會跳備註欄，要問的話到〔比賽資料〕的進階設定開啟</span>
+      <span><kbd>N</kbd></span><span>修正播放頭所在那一分：改得分方、改結束方式、這分不算（擦網重發）、原因與備註；逐分紀錄的「勝」「結束」「原因／備註」格直接點也可以。預設我方得分後不會跳備註欄，要問的話到〔比賽資料〕的進階設定開啟</span>
       <span><kbd>H</kbd></span><span>標記好球：輸入中按下標記這一分；沒在輸入時標記播放頭所在的那一分（回頭看也能標），逐分紀錄每列前的 ★ 也可點；好球會進時間軸與分析頁的好球集，可一鍵剪成影片</span>
       <span><kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd></span><span>拍數（0 ＝ 10 拍以上）；有擊球時間戳時自動帶入</span>
       <span><kbd>Space</kbd></span><span>播放／暫停；開著「回合模式」時，回合結束後繼續會直接跳到下一段</span>
@@ -763,7 +765,7 @@ function endLabel(end_type, winner, server){
 }
 // 這一分是不是「我」的失誤（決定要不要問原因）
 function isMyError(p, server){
-  if (p.winner !== 'op') return false;
+  if (p.winner !== 'op' || !p.end_type) return false;
   if (p.end_type === 'winner') return false;
   if (p.end_type === 'serve_win') return server === 'op';   // 對手發球我吃發球
   if (p.end_type === 'serve_fault') return server === 'me'; // 我發球失誤
@@ -972,7 +974,7 @@ $('btnNextRally').addEventListener('click', () => jumpRally(1));
 /* 播放頭在第幾分：這一分的區間是［前一分 t_end，本分 t_end）；超過最後一分回 -1（＝現場） */
 function pointIndexAt(rows, t){
   let idx = -1;
-  for (let i = 0; i < rows.length; i++){ const r = rows[i]; if (r.t_end == null) continue; if (t < r.t_end){ idx = i; break; } }   // 停在 t_end 本身＝這分已結束
+  for (let i = 0; i < rows.length; i++){ const r = rows[i]; if (r.t_end == null) continue; if (t < r.t_end - 0.05){ idx = i; break; } }   // 停在 t_end 本身＝這分已結束；留 0.05 秒容差，記分時的時間誤差不會讓計分表退回上一分
   return idx;
 }
 /* 列在捲動框內容裡的 y 位置。不用 offsetTop 相減：tr 的 offsetParent 是 table，框的 offsetParent 是外層，兩者基準不同，框上方多一張卡就會算錯 */
@@ -1024,7 +1026,7 @@ function checkAutoPause(t){
     if (e <= prevT) continue; if (e > t) break;
     if (i === autoPauseIdx || rl[i].end <= lastT) continue;
     P.toggle(); autoPauseIdx = i;
-    toast(`回合結束（${rl[i].hits} 拍）。誰得分？A 我／L 對手，Space 略過繼續`);
+    toast(`回合結束（${rl[i].hits} 拍）。誰得分？A 我／L 對手；擦網重發不算分就按 Space 繼續`); renderStep();
     break;
   }
   prevT = t;
@@ -1062,8 +1064,8 @@ stage.addEventListener('drop', e => {
   const f = [...e.dataTransfer.files].find(f => f.type.startsWith('video/'));
   if (f) loadVideoFile(f);
 });
-video.addEventListener('play', () => $('btnPlay').textContent = '暫停');
-video.addEventListener('pause', () => $('btnPlay').textContent = '播放');
+video.addEventListener('play', () => { $('btnPlay').textContent = '暫停'; if (!pending && noteTarget == null) renderStep(); });
+video.addEventListener('pause', () => { $('btnPlay').textContent = '播放'; if (!pending && noteTarget == null) renderStep(); });
 video.addEventListener('timeupdate', onTime);
 video.addEventListener('durationchange', () => $('tdur').textContent = fmtT(video.duration));
 video.addEventListener('click', () => { if (P.kind === 'file' && P.loaded) P.toggle(); });   // 手機沒有 Space：點影片播放／暫停
@@ -1307,7 +1309,7 @@ function startPoint(winner){
   if (isSample){ leaveSample(); toast('已清除範例資料，開始新比賽'); }
   const d = derive();
   if (d.matchOver){ toast('依局制比賽已結束。要繼續記錄請到〔比賽資料〕改局制（可選「練習（不限局數）」）。'); return; }
-  pending = {winner, server:d.server, serverP:d.serverP, receiverP:d.receiverP, end_type:null, reason:null, note:'', stage:'end', rally: rallyBuffer, t_end: P.loaded ? +P.time.toFixed(2) : null, t0: performance.now(), keys: 1, by:null, by_auto:null};
+  pending = {winner, server:d.server, serverP:d.serverP, receiverP:d.receiverP, end_type:null, reason:null, note:'', stage:'end', rally: rallyBuffer, t_end: P.loaded ? Math.floor(P.time * 100) / 100 : null, t0: performance.now(), keys: 1, by:null, by_auto:null};
   rallyBuffer = null;
   if (pending.rally == null && onsets && pending.t_end != null){
     const prev = match.points.length ? (match.points[match.points.length-1].t_end ?? 0) : 0;
@@ -1354,7 +1356,7 @@ function toggleStar(){
 }
 $('logBody').addEventListener('click', e => {
   const b = e.target.closest('.starbtn'); if (b){ e.stopPropagation(); setStar(+b.dataset.star); return; }
-  const c = e.target.closest('.notecell[data-edit]'); if (c){ e.stopPropagation(); editPoint(+c.dataset.edit); }
+  const c = e.target.closest('[data-edit]'); if (c){ e.stopPropagation(); editPoint(+c.dataset.edit); }
 }, true);
 function validEnds(p){
   // R（發球得分／吃發球）只在發球方贏時成立；T（發球失誤）只在發球方輸時成立
@@ -1453,6 +1455,23 @@ function toggleReceiver(){
 let noteTarget = null; // index into match.points（編輯中的那一分）
 function editPoint(i){ if (pending || i == null || !match.points[i]) return; noteTarget = i; renderStep(); }
 function editLastNote(){ if (!match.points.length) return; editPoint(starTargetIdx()); }   // N：播放頭所在的分；在最後一分之後＝上一分
+/* 事後修正：改得分方會清掉結束方式與原因，留在編輯器讓你重選；這分不算＝整分刪掉，後面的比分與發球輪替自動重算 */
+function flipWinner(i){
+  const p = match.points[i]; if (!p) return;
+  p.winner = p.winner === 'me' ? 'op' : 'me'; p.end_type = null; p.reason = null; delete p.by;
+  save(); renderAll(); toast(`第 ${i+1} 分改為${p.winner === 'me' ? '我' : '對手'}得分，請重選結束方式`);
+}
+function setEndOf(i, code){
+  const p = match.points[i], row = derive().rows[i]; if (!p) return;
+  p.end_type = ENDS[code];
+  if (!isMyError(p, row.server)) p.reason = null;
+  save(); renderAll();
+}
+function deletePoint(i){
+  if (!match.points[i] || !confirm(`第 ${i+1} 分不算，刪掉？後面的比分與發球會自動重算。`)) return;
+  match.points.splice(i, 1); noteTarget = null; curIdx = -1;
+  save(); renderAll(); toast(`已刪除第 ${i+1} 分，後面的比分已重算`);
+}
 function saveEdit(){
   const i = noteTarget; if (i == null) return;
   const p = match.points[i], row = derive().rows[i];
@@ -1555,8 +1574,16 @@ function renderStep(){
     $('stepLabel').textContent = `編輯第 ${i+1} 分`;
     q.textContent = `第 ${row.game} 局 ${row.score_me}–${row.score_op}　${endLabel(p.end_type, p.winner, row.server)}`;
     const box = document.createElement('div'); box.className = 'editbox';
+    const fix = document.createElement('div'); fix.className = 'row'; fix.style.gap = '8px';
+    fix.append(chip(p.winner === 'me' ? '改成對手得分' : '改成我得分', false, () => flipWinner(i)), chip('這分不算（擦網重發、誤記）', false, () => deletePoint(i)));
+    box.append(fix);
+    const ec = document.createElement('div'); ec.className = 'choices endchoices';
+    for (const code of validEnds({winner: p.winner, server: row.server})){
+      const b = choiceBtn(code, endLabel(ENDS[code], p.winner, row.server), () => setEndOf(i, code)); if (p.end_type === ENDS[code]) b.classList.add('sel'); ec.append(b);
+    }
+    const el = document.createElement('label'); el.textContent = p.end_type ? '結束方式（點一下改）' : '結束方式（還沒選）'; box.append(el, ec);
     if (isMyError(p, row.server)){
-      const rc = document.createElement('div'); rc.className = 'choices';
+      const rc = document.createElement('div'); rc.className = 'choices reasonchoices';
       for (const [k,v] of Object.entries(reasonMap())){ const b = choiceBtn(k, v, () => { p.reason = v; save(); renderAll(); renderStep(); }); if (p.reason === v) b.classList.add('sel'); rc.append(b); }
       box.append(rc, editBox('stepReason', '其他原因（手寫，留空則沿用上面選的）', fixedReasons().includes(p.reason) ? '' : (p.reason || ''), '例：對手側旋發球，回球出界'));
     }
@@ -1569,7 +1596,9 @@ function renderStep(){
     $('stepLabel').textContent = '這一分';
     q.innerHTML = '誰得分？ <kbd>A</kbd> 我　<kbd>L</kbd> 對手';
     ch.append(choiceBtn('A','我得分', () => startPoint('me')), choiceBtn('L','對手得分', () => startPoint('op')));
-    if (match.points.length){ pend.append(chip('N 替上一分加備註', false, editLastNote));
+    const ap = autoPauseIdx >= 0 ? rallies()[autoPauseIdx] : null;
+    if (P.loaded && P.paused && ap && P.time >= ap.end && P.time <= ap.end + 3) pend.append(chip('Space 這球不算（擦網重發），繼續播', false, () => P.toggle()));
+    if (match.points.length){ pend.append(chip('N 修正上一分', false, editLastNote));
       const ti = starTargetIdx(), tp = match.points[ti]; const who = ti === match.points.length - 1 ? '上一分' : `第 ${ti+1} 分`;
       pend.append(chip(tp && tp.star ? `H 取消${who}好球` : `H ${who}標好球`, false, toggleStar)); }
   } else {
@@ -1656,8 +1685,8 @@ function renderBoard(){
     const idx = d.rows.length - i;
     tr.dataset.idx = idx - 1; if (idx - 1 === curIdx) tr.classList.add('cur');
     tr.innerHTML = `<td><button type="button" class="starbtn${r.star?' on':''}" data-star="${idx-1}" title="${r.star?'取消好球':'標為好球'}" aria-pressed="${!!r.star}">★</button></td><td class="mono">${idx}</td><td class="mono">${r.game}</td><td class="mono">${r.score_me}–${r.score_op}${r.critical?' ·':''}</td>
-      <td>${r.serverP ? playerShort(r.serverP) : (r.server==='me'?'我':'對')}</td><td class="${r.winner==='me'?'me':''}">${r.winner==='me'?'我':'對手'}${r.by && (r.winner==='me' || isMyError(r, r.server)) ? `<span class="nt" style="margin-left:4px">${playerShort(r.by)}</span>` : ''}</td>
-      <td class="mono">${r.rally==null?'—':(r.rally>=10?'10+':r.rally)}</td><td>${endLabel(r.end_type, r.winner, r.server)}</td><td class="notecell${(r.reason||r.note)?'':' blank'}" data-edit="${idx-1}" title="${esc(r.note||'')}${r.note?'　':''}點擊編輯原因／備註">${esc(r.reason||'')}${r.note?`<span class="nt">${esc(r.note)}</span>`:''}</td>
+      <td>${r.serverP ? playerShort(r.serverP) : (r.server==='me'?'我':'對')}</td><td class="${r.winner==='me'?'me':''} fixcell" data-edit="${idx-1}" title="點擊修正這一分">${r.winner==='me'?'我':'對手'}${r.by && (r.winner==='me' || isMyError(r, r.server)) ? `<span class="nt" style="margin-left:4px">${playerShort(r.by)}</span>` : ''}</td>
+      <td class="mono">${r.rally==null?'—':(r.rally>=10?'10+':r.rally)}</td><td class="fixcell" data-edit="${idx-1}" title="點擊修正這一分">${r.end_type ? endLabel(r.end_type, r.winner, r.server) : '<span class="cap warn">待補</span>'}</td><td class="notecell${(r.reason||r.note)?'':' blank'}" data-edit="${idx-1}" title="${esc(r.note||'')}${r.note?'　':''}點擊編輯原因／備註">${esc(r.reason||'')}${r.note?`<span class="nt">${esc(r.note)}</span>`:''}</td>
       <td class="mono">${r.t_end==null?'—':fmtT(r.t_end)}</td>`;
     if (r.t_end != null){ tr.dataset.seek = pointStart(d.rows, idx-1); tr.title='跳到這一分'; }
     tb.append(tr);
