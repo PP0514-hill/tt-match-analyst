@@ -92,6 +92,8 @@ const PointAI=(()=>{
     const a=r.auto,why=[];
     const support=Number.isFinite(a?.support)?Math.max(0,Math.min(1,a.support)):0;
     let risk=1-support;
+    if(a?.event==='repeat'){risk+=.55;why.push('已計分，疑似重發');}
+    if(a?.event==='recovered'){risk+=.55;why.push('已補入短回合');}
     if(r.conflict){risk+=2;why.push('前後比分衝突');}
     if(support<.65&&a)why.push('得分方不確定');
     if(a?.view?.clear&&a.view.left!==a.view.expectedLeft){risk+=.12;why.push('發球側不符');}

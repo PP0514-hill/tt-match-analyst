@@ -256,6 +256,7 @@ function createStudio(app) {
     list.scrollTop=top;
     if(!r || !rows.some(fits)){el('editor').hidden=true;return;}
     voice.point(r,index);ballDetail(r);
+    el('let').hidden=current().voice?.engine!=='zh'||!r.auto||!r.check;
     put('title','第 '+nOf(r)+'　'+r.score_me+'–'+r.score_op+' → '+after(r));
     put('status',r.status+(r.check?' · 待核對':''));
     el('status').classList.toggle('check',r.check);
@@ -287,11 +288,23 @@ function createStudio(app) {
     stop();video.pause();
     current().points.splice(i,0,{winner:a>prev.a?'me':'op',t_end:t,end_type:null,reason:null,rally:null,note:'',
       review:{kind:'call',at:+P.time.toFixed(2),a,b,game:prev.game}});
+    const draft=current().voice;
+    if(Array.isArray(draft?.skipped))draft.skipped=draft.skipped.filter(p=>Math.abs(p.t_end-t)>=.15);
     index=i;el('filter').value='all';app.changed();
     for(const k of ['at','left','right'])el(k).value='';
     put('feedback','已記錄第 '+prev.game+' 局 '+a+'–'+b+'。');
   };
 
+  el('let').onclick=()=>{
+    const m=current(),p=m.points[index];
+    if(warn()||!p?.auto||m.voice?.engine!=='zh'||!info.rows[index]?.check)return;
+    if(!confirm('將這一球移至未計分片段並重新計分？後續已確認的比分可能需要核對。'))return;
+    stop();video.pause();voice.learn(p,true);
+    if(!Array.isArray(m.voice.skipped))m.voice.skipped=[];
+    m.voice.skipped.push({t_start:p.t_start??Math.max(0,p.t_end-2),t_end:p.t_end,at:p.review?.at,event:'manualLet'});
+    m.voice.skipped.sort((a,b)=>a.t_end-b.t_end);
+    m.points.splice(index,1);el('filter').value='all';app.changed();
+  };
   function beforeFlip(p){
     if(p.ai){p.review??=TTReview.evidence(p);delete p.ai;}
     p.unsure=true;
@@ -314,9 +327,12 @@ function createStudio(app) {
       if(start!==p.t_start||end!==p.t_end){
         if(p.auto){
           voice.learn(p,true);
-          delete p.auto.ball;delete p.auto.flight;
+          delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
         }
         delete p.ball;
+      }
+      if(p.auto?.speech&&at!==r.ev.at){
+        voice.learn(p,true);delete p.auto.speech;delete p.auto.spokenAt;
       }
       p.t_start=start;p.t_end=end;p.review={...r.ev,at};
     }else{

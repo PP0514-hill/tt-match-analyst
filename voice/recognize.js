@@ -1,7 +1,7 @@
 'use strict';
 // Worker-local models. Files contain only numeric parameters; never load code
 // or an arbitrary ONNX graph from a user's profile.
-importScripts('ort.wasm.min.js','vision.js?v=15');
+importScripts('ort.wasm.min.js','vision.js?v=16');
 ort.env.wasm.numThreads=1;
 ort.env.wasm.wasmPaths=new URL('./',self.location.href).href;
 ort.env.logLevel='error';
@@ -79,7 +79,7 @@ function parameters(buf){
   if(i!==values.length)throw Error('辨識檔版本不符。');
   return heads;
 }
-async function run(x,profile,grid){
+async function run(x,profile,grid,mandarin){
   const heads=parameters(profile.slice(0,TableVision.audioBytes));
   const vision=grid?TableVision.infer(grid,new Float32Array(profile,TableVision.audioBytes)):null;
   const sessions=[];
@@ -93,6 +93,9 @@ async function run(x,profile,grid){
   const feats=new Float32Array(960*80);
   const raw=new Float32Array(37*frames);
   const len=new ort.Tensor('int64',BigInt64Array.of(960n),[1]);
+  // Keep the three frozen Mandarin encoder streams at 25 Hz for the
+  // short score-call classifier. Older profiles do not need this buffer.
+  const speech=mandarin?new Float32Array(Math.ceil(frames/2)*456):null;
   const earlier=new Float32Array(511*12);
   for(let step=0;step<frames;step+=400){
     for(let t=0;t<960;t++){
@@ -107,6 +110,10 @@ async function run(x,profile,grid){
       for(let k=0;k<55;k++,j+=width)features[j]=b[(step+t)*55+k]||0;
       for(let u=0;u<3;u++){
         const size=[96,144,216][u],start=((40+t)>>u)*size;
+        if(speech&&!(t%2)&&step+t<frames){
+          const index=(step+t)/2*456+[0,96,240][u];
+          speech.set(enc[u].data.subarray(start,start+size),index);
+        }
         for(let k=0;k<size;k++,j+=width)features[j]=enc[u].data[start+k]*4;
       }
     }
@@ -120,9 +127,9 @@ async function run(x,profile,grid){
     }
     postMessage({percent:17+80*Math.min(frames,step+400)/frames});
   }
-  postMessage({raw,vision},vision?[raw.buffer,vision.buffer]:[raw.buffer]);
+  postMessage({raw,vision,speech},[raw,vision,speech].filter(Boolean).map(a=>a.buffer));
 }
-onmessage=({data})=>run(data.samples,data.profile,data.grid).catch(e=>postMessage({error:String(e.message||e)}));
+onmessage=({data})=>run(data.samples,data.profile,data.grid,data.mandarin).catch(e=>postMessage({error:String(e.message||e)}));
 function fft(re, im){   // in-place radix-2
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++){ let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j){ let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }

@@ -20,44 +20,56 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     });
   }
   const aiBytes=TableVision.profileBytes+4*(PointAI.count+PointAI.size);
+  const zhBytes=aiBytes+4*Mandarin.count;
   const key='tt.flight.v1';
-  let samples=[];
+  let samples=[],calls=[];
   function counts(){
-    ui('count').textContent='本機 '+samples.length+' 球';
-    ui('clear').hidden=!samples.length;
+    const sources=new Set([...samples,...calls].map(r=>r.key));
+    ui('count').textContent=sources.size+' 支影片 · 末拍 '+samples.length+' 球 · 報分 '+calls.length+' 筆';
+    ui('train').hidden=!ui('learn').checked||profile?.byteLength!==zhBytes;
+    ui('clear').hidden=!samples.length&&!calls.length;
   }
   function save(next){
     samples=next;counts();
-    try{localStorage.setItem(key,JSON.stringify({enabled:ui('learn').checked,samples}));}
+    try{localStorage.setItem(key,JSON.stringify({enabled:ui('learn').checked,samples,calls}));}
     catch{ui('count').textContent+=' · 儲存失敗，僅本頁有效';}
   }
   try{
     const saved=JSON.parse(localStorage.getItem(key));
-    samples=PointAI.clean(saved?.samples);
+    samples=PointAI.clean(saved?.samples);calls=Mandarin.clean(saved?.calls);
     ui('learn').checked=saved?.enabled===true;
   }catch{}
   counts();
   function learn(p,remove=false){
     const next=PointAI.update(samples,current().video_fp,p,!remove&&ui('learn').checked);
-    if(next!==samples)save(next);
+    const m=current(),a=p.auto;
+    if(remove||p.review?.kind==='estimate'||a?.speech){
+      const pair=!remove&&ui('learn').checked&&Math.abs(p.review?.at-a?.spokenAt)<1.2?
+        Mandarin.target(p.review,m.meta.first_server,m.voice?.order):null;
+      calls=Mandarin.update(calls,m.video_fp,p,pair,a?.speech,m.voice?.speechId);
+    }
+    save(next);
   }
   ui('learn').onchange=()=>{save(samples);reset();say('學習設定已更新，下一次辨識時生效。');};
   ui('clear').onclick=()=>{
     if(!confirm('清除這個瀏覽器的全部學習紀錄？已存的逐分資料不變。'))return;
-    reset();save([]);say('已清除學習紀錄，下次辨識使用原始模型。');
+    reset();calls=[];save([]);say('已清除學習紀錄，下次辨識使用原始模型。');
   };
   function updateProfile(){
-    const ai=profile?.byteLength===aiBytes,fusion=ai||profile?.byteLength===TableVision.profileBytes;
-    for(const o of ui('engine').options)o.disabled=o.value==='ai'?!ai:!fusion&&o.value!=='audio';
-    ui('engine').value=ai?'ai':fusion?'track':'audio';
+    counts();
+    const zh=profile?.byteLength===zhBytes,ai=zh||profile?.byteLength===aiBytes,fusion=ai||profile?.byteLength===TableVision.profileBytes;
+    for(const o of ui('engine').options)o.disabled=o.value==='zh'?!zh:o.value==='ai'?!ai:!fusion&&o.value!=='audio';
+    ui('engine').value=zh?'zh':ai?'ai':fusion?'track':'audio';
     updateTip();
-    ui('profile').textContent=profile?(ai?'已載入桌球 AI 辨識檔':fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
+    ui('profile').textContent=profile?(zh?'已載入 v16 中文報分辨識檔':ai?'已載入桌球 AI 辨識檔':fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
     ui('forget').hidden=!profile;
     ui('pick').textContent=profile?'更換辨識檔':'匯入辨識檔';
   }
   function updateTip(){
-    ui('tip').textContent=ui('engine').value==='ai'?
-      '固定橫拍、白球藍桌、近左遠右。AI 以相鄰影格辨認白球，再依最後一拍、發球與報分判分。':
+    ui('tip').textContent=ui('engine').value==='zh'?
+      '適用固定橫拍、白球藍桌、近左遠右。整片模式會另查重發與漏球。報分不清時仍需回聽。':
+      ui('engine').value==='ai'?
+      '匯入 v16 辨識檔可啟用中文報分與漏球檢查。AI 以相鄰影格辨認白球，再依最後一拍、發球與報分判分。':
       ui('engine').value==='track'?
       '匯入 v15 辨識檔可啟用桌球 AI。白球、藍桌、橫拍，近端在左、遠端在右。建議固定鏡位 30 fps。球路追蹤較耗時，未看清時沿用影像與報分。':
       ui('engine').value==='fusion'?
@@ -70,7 +82,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     const file=e.target.files[0];e.target.value='';
     if(!file)return;
     try {
-      if(![TableVision.audioBytes,TableVision.profileBytes,aiBytes].includes(file.size))throw Error('請選擇相容的 .ttvoice 辨識檔。');
+      if(![TableVision.audioBytes,TableVision.profileBytes,aiBytes,zhBytes].includes(file.size))throw Error('請選擇相容的 .ttvoice 辨識檔。');
       const bytes=await file.arrayBuffer();
       if(new TextDecoder().decode(bytes.slice(0,8))!=='TTSCORE1' ||
           !new Float32Array(bytes,8).every(x=>Number.isFinite(x)&&Math.abs(x)<1000))
@@ -84,7 +96,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     catch{say('瀏覽器無法移除儲存的辨識檔。');}
   };
   function running(on){
-    for(const id of ['pick','forget','run','first','order','mode','engine','learn','clear'])ui(id).disabled=on;
+    for(const id of ['pick','forget','run','first','order','mode','engine','learn','clear','train'])ui(id).disabled=on;
     ui('stop').hidden=ui('progress').hidden=!on;
   }
   function reset(){
@@ -97,7 +109,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     if(candidate){reset();say('設定已變更，請重新辨識。');}
   };
   // Decode locally and transfer downmixed samples and optional motion features to the worker.
-  async function start(){
+  async function start(training=false){
     if(job||warn())return;
     if(!ready())return say('請先載入對應的原始影片，再到這裡開始辨識。');
     if(!profile)return say('請先匯入本機的 .ttvoice 辨識檔。');
@@ -106,13 +118,24 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       return say('請到比賽設定選擇單打、每局 11 分、從第一局開始。');
     if(file.size>1500000000)return say('影片過大，請先轉成 1.5 GB 以內的 MP4。');
     const opts={first_server:ui('first').value,best_of:+meta.best_of,order:ui('order').value};
-    if(ui('mode').selectedIndex===1){
+    const zh=training||ui('engine').value==='zh';
+    let labels;
+    if(training){
+      if(profile.byteLength!==zhBytes||!ui('learn').checked)return say('請先載入 v16 辨識檔，並開啟跨場持續學習。');
+      const state=TTReview.inspect(m,app.deriveFor(m));
+      if(state.error||state.timing||state.conflicts)return say('請先核對比分衝突與時間。');
+      labels=state.rows.filter(r=>r.ev.kind==='call'&&!r.unsure&&Number.isFinite(r.ev.at)&&
+        r.ev.at>=r.t_end&&r.ev.at<Math.min(video.duration,state.rows[r.i+1]?.t_end??Infinity)&&
+        Mandarin.target(r.ev,opts.first_server,opts.order));
+      if(!labels.length)return say('沒有含時間的已核對報分。請先重聽並套用報分，暫估與自動草稿不會加入。');
+      if(!confirm('使用本場 '+labels.length+' 筆已核對報分重新訓練？請確認首發與報分順序。只在本機保存數值特徵，本場的報分樣本將整批更新。'))return;
+    }else if(ui('mode').selectedIndex===1){
       if(!m.points.length)return say('尚無可沿用的逐分時間。');
       opts.times=m.points.map(({t_start,t_end})=>({t_start,t_end}));
     }
     reset();stop();video.pause();
-    const ai=ui('engine').value==='ai';
-    const tracking=ai||ui('engine').value==='track',fusion=tracking||ui('engine').value==='fusion';
+    const ai=zh||ui('engine').value==='ai';
+    const tracking=ai||ui('engine').value==='track',fusion=!training&&(tracking||ui('engine').value==='fusion');
     const task=job={m,file,controller:new AbortController()};
     const fail=e=>{
       if(job!==task)return;
@@ -134,7 +157,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
         say('正在本機讀取影像，偵測發球與回合。');
         let detector;
         if(ai){
-          const model=new Float32Array(profile,TableVision.profileBytes);
+          const model=new Float32Array(profile,TableVision.profileBytes,PointAI.count+PointAI.size);
           detector=PointAI.detector(model.subarray(0,PointAI.count));
           opts.ai=true;
           Object.assign(opts,PointAI.adapt(model.subarray(PointAI.count),ui('learn').checked?samples:[],app.videoFp(file)));
@@ -149,7 +172,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
         if(sampler)opts.ball={frames:sampler.frames,edges:sampler.edges};
       }
       say('正在載入辨識引擎，首次約需下載 30 MB。');
-      const worker=task.worker=new Worker('voice/recognize.js?v=15');
+      const worker=task.worker=new Worker('voice/recognize.js?v=16');
       worker.onerror=()=>fail(Error('無法啟動本機引擎，請從正式網站用桌面 Chrome 重試。'));
       worker.onmessage=({data})=>{
         if(job!==task)return;
@@ -161,6 +184,29 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
         }
         try{
           if(file!==source() || m!==current())throw Error('已切換比賽。');
+          if(zh){
+            const weights=new Float32Array(profile,aiBytes),id=Mandarin.tag(weights);
+            const signal=data.speech;
+            if(!signal?.length||signal.length%456||!signal.every(Number.isFinite))throw Error('中文報分特徵不完整。');
+            if(training){
+              const fp=app.videoFp(file);
+              const check=TTReview.inspect(m,app.deriveFor(m));
+              if(check.conflicts||check.error||check.timing||labels.some(r=>{
+                const q=check.rows[r.i];
+                return !q||q.unsure||q.t_end!==r.t_end||q.ev.at!==r.ev.at||q.ev.kind!=='call'||q.ev.a!==r.ev.a||q.ev.b!==r.ev.b;
+              }))throw Error('核對資料已變動，請重新學習。');
+              let next=calls.filter(c=>c.key!==Mandarin.source(fp));
+              for(const r of labels){
+                const codes=Mandarin.classify(signal,weights,r.ev.at-.37).codes;
+                next=Mandarin.update(next,fp,r,Mandarin.target(r.ev,opts.first_server,opts.order),codes,id);
+              }
+              calls=next;save(samples);reset();
+              return say('已處理 '+labels.length+' 筆報分，下次分析其他影片將重新訓練。本場紀錄不變。');
+            }
+            const model=Mandarin.fit(ui('learn').checked?calls:[],app.videoFp(file),id);
+            opts.zh=t=>model.apply(Mandarin.classify(signal,weights,t));
+            opts.speechId=id;opts.callCount=model.count;
+          }
           if(fusion){
             if(!data.vision)throw Error('影像引擎未載入，請重新整理。');
             opts.vision=data.vision;
@@ -168,20 +214,21 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
           const result=TableVoice.decode(data.raw,opts);
           const n=result.points.length;
           if(!n)throw Error('沒有辨識出回合。');
-          const calls=result.points.filter(p=>p.auto.heard).length;
+          const heardCount=result.points.filter(p=>p.auto.heard).length;
           reset();
           candidate={result,opts,raw:data.raw,m,file};
           const conflicts=result.points.filter(p=>p.auto.view?.clear&&p.auto.view.left!==p.auto.view.expectedLeft).length;
           const tracked=result.points.filter(p=>p.auto.ball?.paths?.length).length;
           const ballMsg=tracking?(tracked?'追蹤到 '+tracked+' 球的部分球路。':'無法辨認桌面或白球，已改用影像與報分。'):'';
-          say((opts.ai?'桌球 AI 已採用其他影片的 '+opts.examples+' 筆學習紀錄。':'')+ballMsg+(fusion?'交叉判讀完成，發球側不符 '+conflicts+' 球。':'')+'建議計入 '+n+' 球，找到 '+calls+' 個疑似報分，另略過 '+result.skipped.length+' 段。分數可能有誤，請核對後再輸出。');
+          say((zh?'跨場訓練採用 '+opts.examples+' 筆末拍、'+opts.callCount+' 筆報分。':opts.ai?'桌球 AI 已採用其他影片的 '+opts.examples+' 筆學習紀錄。':'')+ballMsg+(fusion?'交叉判讀完成，發球側不符 '+conflicts+' 球。':'')+'建議計入 '+n+' 球，找到 '+heardCount+' 個疑似報分，另略過 '+result.skipped.length+' 段。分數可能有誤，請核對後再輸出。');
           ui('apply').hidden=false;
         }catch(e){fail(e);}
       };
-      worker.postMessage({samples:pcm,profile:profile.slice(0,TableVision.profileBytes),grid},grid?[pcm.buffer,grid.buffer]:[pcm.buffer]);
+      worker.postMessage({samples:pcm,mandarin:zh,profile:profile.slice(0,TableVision.profileBytes),grid},grid?[pcm.buffer,grid.buffer]:[pcm.buffer]);
     }catch(e){fail(e);}
   }
-  ui('run').onclick=start;
+  ui('run').onclick=()=>start();
+  ui('train').onclick=()=>start(true);
   ui('apply').onclick=()=>{
     if(warn()||!candidate)return;
     const {result,opts,m,file,raw}=candidate;
@@ -190,7 +237,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     const draft={schema:'tt-match/2',id,meta:{...m.meta,first_server:opts.first_server,
       title:(m.meta.title||file.name)+' · 自動草稿',note:opts.ball?'球路、動作與報分試判，待人工核對。':opts.vision?'影像、報分與規則交叉試判，待人工核對。':'音訊試判，待人工核對。'},
       video:file.name,video_fp:app.videoFp(file),points:result.points,
-      voice:{version:opts.ai?4:opts.ball?3:opts.vision?2:1,examples:opts.examples,engine:opts.ai?'ai':opts.ball?'track':opts.vision?'fusion':'audio',order:opts.order,skipped:result.skipped,sourceId:m.id}};
+      voice:{speechId:opts.speechId,callCount:opts.callCount,version:opts.zh?5:opts.ai?4:opts.ball?3:opts.vision?2:1,examples:opts.examples,engine:opts.zh?'zh':opts.ai?'ai':opts.ball?'track':opts.vision?'fusion':'audio',order:opts.order,skipped:result.skipped,sourceId:m.id}};
     session={id,opts,raw,original:m};
     reset();switchTo(draft);
     ui('box').open=false;
@@ -209,12 +256,51 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     ui('mode').options[1].disabled=!m.points.length;
     ui('return').hidden=session?.id!==m.id;
     const skipped=Array.isArray(m.voice?.skipped)?m.voice.skipped:[];
+    const events=[];
+    for(const p of skipped){
+      if(!Number.isFinite(p?.t_start)||!Number.isFinite(p.t_end))continue;
+      if(p.event==='repeat'||p.event==='missing'||p.event==='manualLet')
+        events.push({p,label:p.event==='manualLet'?'已標重發 · 未計分':p.event==='repeat'?'疑似重發 · 未計分':'可能漏記 · 未計分'});
+    }
+    for(const [i,p] of m.points.entries()){
+      if(!p.unsure||!Number.isFinite(p.t_end))continue;
+      if(p.auto?.event==='recovered'||p.auto?.event==='repeat')
+        events.push({p,i,label:p.auto.event==='repeat'?'疑似重發 · 已計分':'補入短回合 · 已計分'});
+    }
+    ui('events').hidden=!events.length;
+    ui('eventTitle').textContent='重發與漏球檢查 · '+events.length+' 段';
+    ui('eventList').replaceChildren();
+    for(const {p,i,label} of events.sort((a,b)=>a.p.t_end-b.p.t_end)){
+      const row=document.createElement('div');row.className='row';
+      const watch=document.createElement('button');watch.className='btn small';
+      watch.textContent='▶ '+format(p.t_end)+'　'+label;
+      watch.onclick=()=>{
+        if(i!=null){$('st-filter').value='all';select(i);}
+        if(!ready())return app.toast('請先配對原片。');
+        play([{start:Math.max(0,(p.t_start??p.t_end-2)-1),end:p.t_end+4}]);
+      };
+      const action=document.createElement('button');action.className='btn small';
+      action.textContent=i==null?'補記這球':'核對本球';
+      action.onclick=()=>{
+        if(i!=null){
+          $('st-filter').value='all';select(i);$('st-editor').scrollIntoView({block:'nearest'});return;
+        }
+        if(!ready())return app.toast('請先配對原片。');
+        stop();video.pause();video.currentTime=p.t_end;
+        $('st-left').value=$('st-right').value='';
+        $('st-at').value=p.t_end.toFixed(2);
+        $('st-add').open=true;
+        $('st-feedback').textContent='已帶入回合結束時間。播放至報分後暫停，輸入比分並按「記下報分」。';
+        $('st-add').scrollIntoView({block:'nearest'});
+      };
+      row.append(watch,action);ui('eventList').append(row);
+    }
     ui('skipped').hidden=!skipped.length;
     ui('other').replaceChildren();
     for(const item of skipped){
       if(!Number.isFinite(item?.t_end)||!Number.isFinite(item.t_start))continue;
       const btn=document.createElement('button');
-      btn.className='btn small';btn.textContent='▶ '+format(item.t_end);
+      btn.className='btn small';btn.textContent='▶ '+format(item.t_end)+(item.event==='manualLet'?' 已標重發':item.event==='repeat'?' 疑似重發':item.event==='missing'?' 疑似漏球':'');
       btn.onclick=()=>play([{start:Math.max(0,item.t_start-1),end:item.t_end+4}]);
       ui('other').append(btn);
     }
@@ -231,7 +317,8 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       '試判輪發為'+side(view.expectedLeft)+'，請檢查前後有無漏球或重發。');
     const f=ev.flight;
     const model=f?'末拍模型'+(Math.abs(f.left)<.35?'無明顯傾向':((f.left>0)===f.meLeft?'偏向我方得分':'偏向對手得分'))+'。':'';
-    ui('clue').textContent=model+clue+(Array.isArray(ev.heard)?'原音候選 '+ev.heard.join('、')+'（'+(ev.order==='me'?'我方':'對手')+'在前）':'未聽清報分')+
+    const event=ev.event==='repeat'?'疑似重發，已計分。':ev.event==='recovered'?'補入短回合，已計分。':'';
+    ui('clue').textContent=event+model+clue+(Array.isArray(ev.heard)?'原音候選 '+ev.heard.join('、')+'（'+(ev.order==='me'?'我方':'對手')+'在前）':'未聽清報分')+
       '。計分依整段順序推算，請回聽確認。';
     ui('anchor').onclick=()=>{
       if(!session||session.id!==m.id||warn())return;
@@ -248,12 +335,14 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
           const old=m.points[i];
           if(i!==index && locks[i])return old;
           if(i===index){p.review={...p.review,kind:'call',at:r.ev.at};delete p.unsure;}
+          if(old.auto?.event)p.auto.event=old.auto.event;
           const changed=p.winner!==old.winner;
           const out={...old,...p,note:old.note,rally:old.rally,unsure:!!p.unsure,
             end_type:changed?null:old.end_type,reason:changed?null:old.reason};
           if(changed)delete out.by;
           return out;
         });
+        learn(m.points[index],true);
         $('st-filter').value='all';app.changed();select(index);
       }catch(e){app.toast(e.message);}
     };

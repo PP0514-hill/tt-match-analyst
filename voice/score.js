@@ -59,7 +59,7 @@ const TableVoice=(()=>{
     }
     return spans.sort((a,b)=>a.peak-b.peak);
   }
-  function hear(raw,end,next){
+  function hear(raw,end,next,opts){
     const lo=Math.max(0,Math.round(end*hz)-8),hi=Math.min(raw.length/cols,Math.round(Math.min(end+11,next+.3)*hz));
     let at=lo,best=-Infinity;
     for(let i=lo;i<hi;i++){
@@ -82,21 +82,79 @@ const TableVoice=(()=>{
         q[j]=Math.max(q[j],score);
       }
     }
+    const call=opts.zh?.(at/hz);
     function side(start){
-      const scores=digits.map(i=>.72*p[start+i]+.32*clamp(q[start+i],-9,2));
+      const scores=digits.map(i=>(call ? .30 : .72)*p[start+i]+(call ? .50 : .32)*clamp(q[start+i],-9,2));
+      if(call)for(let j=0;j<11;j++){
+        scores[j]+=.20*call.scores[start+j];
+      }
       const max=Math.max(...scores);
       const norm=Math.log(scores.reduce((a,v)=>a+Math.exp(v-max),0)/11);
       return scores.map(x=>clamp(x-max-norm,-2.4,2.4));
     }
     const left=side(0),right=side(11);
-    return {at:at/hz,level:sigmoid(best+.8),left,right,heard:[argmax(left),argmax(right)]};
+    return {call,at:at/hz,level:sigmoid(best+.8),left,right,heard:[argmax(left),argmax(right)]};
   }
   const logadd=(a,b)=>a===-Infinity?b:b===-Infinity?a:Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)));
+  // Recover weak short serves that never crossed the rally activity gate.
+  // An independent serve peak, visible flight and plausible end are required.
+  function refine(rs,v,data){
+    const spans=[];
+    for(let i=0;i<rs.length;i++){
+      const r=rs[i],prev=rs[i-1],next=rs[i+1];
+      const lo=(prev?.t_end??-1)+1.8,hi=r.t_start-2.3;
+      for(let t=Math.ceil(lo*10);t<hi*10;t++){
+        const serve=v[t*5+1];
+        if(serve< -1||Math.abs(v[t*5+3])<3)continue;
+        let top=true;
+        for(let j=t-13;j<=t+13;j++)if(v[j*5+1]>serve){top=false;break;}
+        if(!top)continue;
+        let end=t+7;
+        for(let j=end;j<=t+30&&j<r.t_start*10-12;j++)if(v[j*5+2]>v[end*5+2])end=j;
+        if(v[end*5+2]< -2.8)continue;
+        const weak={t_start:t/10,t_end:end/10,strength:.4,rescued:true};
+        if(!ball.trace(data,weak).some(s=>s.path[0].t>=t/10-.2&&s.path.at(-1).t<=end/10+.4))continue;
+        spans.push(weak);t=end+17;
+      }
+      // A noisy microphone can prolong activity after the terminal stroke.
+      // Pull the cut back only when both court motion and ball flight stop.
+      if(visual(v,r.t_end,2)<-2&&r.t_end-r.t_start>2.5){
+        const last=ball.trace(data,r).at(-1)?.path.at(-1).t;
+        if(last&&last>r.t_start+.6&&last<r.t_end-1.2&&visual(v,last,2)>-1.5)
+          r.t_end=+last.toFixed(2);
+      }
+      // Follow a second motion burst across a brief dip without a new serve.
+      if(r.t_end-r.t_start>2&&visual(v,r.t_end,2)<0&&(!next||next.t_start-r.t_end>5)){
+        let peak=-Infinity,finish=r.t_end,active=false;
+        for(let t=r.t_end+.5;t<=r.t_end+3.5&&t<v.length/50;t+=.1){
+          if(visual(v,t,1)>-1.5)break;
+          if(visual(v,t,0)>1)active=true;
+          if(active&&visual(v,t,2)>peak){finish=t;peak=visual(v,t,2);}
+        }
+        if(peak>.25&&finish-r.t_end>1)r.t_end=+finish.toFixed(2);
+      }
+      spans.push(r);
+    }
+    return spans;
+  }
+  function flag(r,next){
+    const m=r.motion,a=r.audio;
+    const same=next&&Math.abs(next.motion.side)>2&&m.side*next.motion.side>0&&next.motion.serve>-2;
+    const short=r.t_end-r.t_start<2.2;
+    const gap=next?next.t_start-r.t_end:Infinity;
+    const weakCall=a.level<.48||a.at-r.t_end<.65||next&&a.at>next.t_start-.35;
+    const repeated=same&&short&&gap<6&&weakCall&&m.serve>-2;
+    const credible=m.serve>-1.5&&m.finish>-2.5&&r.track.shots.length>0;
+    const missing=r.rescued||credible&&!repeated&&(!weakCall||r.strength>.55);
+    return {repeated:!!repeated,missing:!!missing};
+  }
   function decode(raw,opts={}){
     const given=opts.times,v=opts.vision;
     if(v&&(!v.length||v.length%5||Math.abs(v.length-raw.length/cols)>100))
       throw Error('音畫長度不一致，請使用未剪輯原片或改用聲音模式。');
-    const rs=given ? given.map(({t_start,t_end},i)=>({t_start:t_start??Math.max(0,t_end-5,(given[i-1]?.t_end||0)+.1),t_end,strength:1})) : rallies(raw,v);
+    let rs=given ? given.map(({t_start,t_end},i)=>({t_start:t_start??Math.max(0,t_end-5,(given[i-1]?.t_end||0)+.1),t_end,strength:1})) : rallies(raw,v);
+    const search=opts.zh&&v&&opts.ball&&!given;
+    if(search)rs=refine(rs,v,opts.ball);
     if(!rs.length)return {points:[],skipped:[],candidates:0};
     if(rs.some((r,i)=>!Number.isFinite(r.t_end)||r.t_end<=0||r.t_end>(raw.length/cols/hz)+.25||i && r.t_end<=rs[i-1].t_end))
       throw Error('回合時間不完整或超出影片，請改用整片偵測。');
@@ -108,7 +166,7 @@ const TableVoice=(()=>{
         r.x=ai.features(r.track,r.t_end);
         r.left=clamp(ai.logit(r.x,opts.weights),-2.5,2.5);
       }
-      r.audio=hear(raw,r.t_end,next?Math.max(r.t_end+.5,next.t_start):Infinity);
+      r.audio=hear(raw,r.t_end,next?Math.max(r.t_end+.5,next.t_start):Infinity,opts);
     }
     const need=opts.best_of?Math.ceil(opts.best_of/2):Infinity;
     const initial={a:0,b:0,gm:0,go:0,v:0,alpha:0};
@@ -120,7 +178,10 @@ const TableVoice=(()=>{
       const next=rs[i+1]?.audio;
       const last=i===rs.length-1;
       const strength=given?1:clamp(r.strength,.01,.99);
-      const take=given?0:1.45*Math.log(strength/(1-strength))+.95*audio.level-.05;
+      if(search)r.flag=flag(r,rs[i+1]);
+      let take=given?0:1.45*Math.log(strength/(1-strength))+.95*audio.level-.05;
+      if(r.flag?.repeated)take-=3*(gap<4.5?1:gap<6&&r.track.shots.length===1?1.5:0);
+      if(r.rescued)take+=2;
       function add(p,w,a,b,gm,go,cost){
         const key=(((gm*12+go)*100+a)*100+b)*2+(p.openLeft||0);
         let node=states.get(key);
@@ -160,7 +221,7 @@ const TableVoice=(()=>{
           if(!given&&r.track?.lone)value-=3.5*(1-audio.level);
           // The classifier includes net, out and miss indicators. Do not
           // apply the rule weights a second time to the same evidence.
-          if(opts.ai)value+=((w==='me')===leftIsMe(p,opts)? .5:-.5)*r.left;
+          if(opts.ai)value+=((w==='me')===leftIsMe(p,opts)? .5:-.5)*r.left*(opts.zh?1.5:1);
           else if(shot?.side){
             const supports=(shot.side==='left')===leftIsMe(p,opts);
             value+=(supports===(w==='me') ? .8:-.2)*shot.weight;
@@ -202,10 +263,10 @@ const TableVoice=(()=>{
         const strong=(!evidence?.winner||evidence.winner===w)&&!conflict&&direct&&probability>=.8&&audio.level>=.75;
         points.push({t_start:r.t_start,t_end:r.t_end,winner:w,end_type:null,reason:null,note:'',rally:null,
           review:{kind:strong?'automatic':'estimate',game,a,b,at},
-          auto:{...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
+          auto:{...(r.rescued?{event:'recovered'}:r.flag?.repeated?{event:'repeat'}:{}),...(audio.call&&at!==null?{speech:audio.call.codes,spokenAt:at}:{}),...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
             ...(evidence?{ball:evidence}:{}),...(view?{view}:{}),heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
           unsure:true});
-      }else skipped.push({t_start:r.t_start,t_end:r.t_end,at});
+      }else skipped.push({t_start:r.t_start,t_end:r.t_end,at,...(search?{event:r.flag.repeated?'repeat':r.flag.missing?'missing':'other'}:{})});
       winner=p;
     }
     return {points:points.reverse(),skipped:skipped.reverse(),candidates:rs.length};
