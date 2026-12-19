@@ -1,7 +1,7 @@
 'use strict';
 // Worker-local models. Files contain only numeric parameters; never load code
 // or an arbitrary ONNX graph from a user's profile.
-importScripts('ort.wasm.min.js','vision.js?v=16');
+importScripts('ort.wasm.min.js','vision.js?v=17','acoustics.js?v=17','strike.js?v=17');
 ort.env.wasm.numThreads=1;
 ort.env.wasm.wasmPaths=new URL('./',self.location.href).href;
 ort.env.logLevel='error';
@@ -17,7 +17,7 @@ function bank(n,lo,hi){
     return row;
   });
 }
-function spectrum(x,n){
+function spectrum(x,n,progress){
   const m=n===80?400:512,hop=n===80?160:320;
   const mel=n===80?bank(n,20,7600):bank(n,65,7100);
   const count=n===80?Math.floor(x.length/hop)+1:Math.floor((x.length-m)/hop)+1;
@@ -41,7 +41,7 @@ function spectrum(x,n){
       for(const [k,v] of mel[j])s+=v*re[k];
       out[t*n+j]=Math.log(n===80?Math.max(1.19e-7,s):1e-8+s);
     }
-    if(t%3000===0)postMessage({percent:(n===80?3:10)+7*t/count});
+    if(t%3000===0)progress((n===80?3:10)+7*t/count);
   }
   if(n===55){
     const sums=new Float64Array(count+1);
@@ -79,7 +79,7 @@ function parameters(buf){
   if(i!==values.length)throw Error('辨識檔版本不符。');
   return heads;
 }
-async function run(x,profile,grid,mandarin){
+async function run(x,profile,grid,mandarin,enhance,side){
   const heads=parameters(profile.slice(0,TableVision.audioBytes));
   const vision=grid?TableVision.infer(grid,new Float32Array(profile,TableVision.audioBytes)):null;
   const sessions=[];
@@ -88,7 +88,20 @@ async function run(x,profile,grid,mandarin){
     if(!res.ok)throw Error('無法載入辨識程式，請確認網路。');
     sessions.push(await ort.InferenceSession.create(await res.arrayBuffer(),{executionProviders:['wasm'],graphOptimizationLevel:'basic'}));
   }
-  const a=spectrum(x,80),b=spectrum(x,55);
+  const progress=(percent,phase)=>postMessage({percent,phase});
+  const impact=enhance?Strike.peaks(x,side):null;
+  const {raw,speech}=await infer(x,heads,sessions,mandarin,
+    p=>progress(enhance?p*.45:p,'偵測回合和報分'));
+  let clear=null;
+  if(enhance){
+    const pcm=CourtAudio.separate(x,side,fft,p=>progress(44+p*10,'分離人聲與背景'));
+    clear={...await infer(pcm,heads,sessions,true,p=>progress(55+p*.45,'比對降噪報分與觸球聲')),pcm};
+  }
+  const arrays=[raw,vision,speech,clear?.raw,clear?.speech,clear?.pcm];
+  postMessage({raw,vision,speech,clear,impact},arrays.filter(Boolean).map(a=>a.buffer));
+}
+async function infer(x,heads,sessions,mandarin,progress){
+  const a=spectrum(x,80,progress),b=spectrum(x,55,progress);
   const frames=b.length/55;
   const feats=new Float32Array(960*80);
   const raw=new Float32Array(37*frames);
@@ -125,11 +138,11 @@ async function run(x,profile,grid,mandarin){
         for(let c=0;c<(h?13:24);c++)raw[dest+c]=r[c*width+t]+(h&&c===11?3.9:0);
       }
     }
-    postMessage({percent:17+80*Math.min(frames,step+400)/frames});
+    progress(17+80*Math.min(frames,step+400)/frames);
   }
-  postMessage({raw,vision,speech},[raw,vision,speech].filter(Boolean).map(a=>a.buffer));
+  return {raw,speech};
 }
-onmessage=({data})=>run(data.samples,data.profile,data.grid,data.mandarin).catch(e=>postMessage({error:String(e.message||e)}));
+onmessage=({data})=>run(data.samples,data.profile,data.grid,data.mandarin,data.enhance,data.side).catch(e=>postMessage({error:String(e.message||e)}));
 function fft(re, im){   // in-place radix-2
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++){ let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j){ let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }

@@ -65,6 +65,7 @@ const Mandarin=(()=>{
   function clean(rows){
     return Array.isArray(rows)?rows.slice(-500).filter(r=>r&&typeof r.key==='string'&&/^\d+$/.test(r.key)&&
       Number.isSafeInteger(r.ms)&&r.ms>=0&&typeof r.id==='string'&&r.id.length<=40&&
+      (r.player===undefined||typeof r.player==='string'&&r.player.length<=40)&&
       valid(r.codes)&&Array.isArray(r.pair)&&r.pair.length===2&&r.pair.every(digit)):[];
   }
   function source(fp){
@@ -77,18 +78,18 @@ const Mandarin=(()=>{
     const swap=order!=='fixed'&&(Number(first==='op')+game-1+Math.floor((a+b)/2))%2;
     return swap?[b,a]:[a,b];
   }
-  function update(rows,fp,point,pair,codes,id){
+  function update(rows,fp,point,pair,codes,id,player=''){
     const key=source(fp),ms=Math.round(point.t_end*1000);
     if(!key||!Number.isSafeInteger(ms)||ms<0)return rows;
     const next=rows.filter(r=>r.key!==key||r.ms!==ms);
-    if(pair&&valid(codes)&&id)next.push({key,ms,id,pair,codes});
+    if(pair&&valid(codes)&&id)next.push({key,ms,id,pair,codes,...(player?{player}:{})});
     return next.slice(-500);
   }
-  // Learn a shared, regularized number classifier from manually heard calls.
+  // Learn a speaker-specific, regularized number classifier from manually heard calls.
   // Rebuild every run so deleting a label also removes its influence.
-  function fit(rows,fp,id){
+  function fit(rows,fp,id,player=''){
     const key=source(fp);
-    const samples=key?clean(rows).filter(r=>r.key!==key&&r.id===id):[];
+    const samples=key?clean(rows).filter(r=>r.key!==key&&r.id===id&&(r.player||'')===player):[];
     const w=new Float64Array(11*48);
     function logits(x){
       const z=new Float64Array(11);

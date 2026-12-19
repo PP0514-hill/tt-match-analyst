@@ -1,6 +1,7 @@
 // Inputs are 50 Hz acoustic features, optional 10 Hz court motion, match rules and,
 // optionally, rally boundaries. No winner, score, or call time is read.
 const TableVoice=(()=>{
+  const strike=typeof module!=='undefined'?require('./strike.js'):Strike;
   const ai=typeof module!=='undefined'?require('./point-ai.js'):PointAI;
   const ball=typeof module!=='undefined'?require('./ball.js'):TableBall;
   // openLeft denotes the side serving the first rally. First server and
@@ -84,10 +85,11 @@ const TableVoice=(()=>{
     }
     const call=opts.zh?.(at/hz);
     function side(start){
-      const scores=digits.map(i=>(call ? .30 : .72)*p[start+i]+(call ? .50 : .32)*clamp(q[start+i],-9,2));
-      if(call)for(let j=0;j<11;j++){
-        scores[j]+=.20*call.scores[start+j];
-      }
+      // The isolated voice model sees the ordered pair. Reduce the
+      // independent digit term, which can echo one syllable on both sides.
+      const [pair,digit,ordered]=!call?[.72,.32,0]:opts.denoised?[.30,.20,.50]:[.30,.50,.20];
+      const scores=digits.map(i=>pair*p[start+i]+digit*clamp(q[start+i],-9,2)+
+        (call?ordered*call.scores[start+i]:0));
       const max=Math.max(...scores);
       const norm=Math.log(scores.reduce((a,v)=>a+Math.exp(v-max),0)/11);
       return scores.map(x=>clamp(x-max-norm,-2.4,2.4));
@@ -166,7 +168,38 @@ const TableVoice=(()=>{
         r.x=ai.features(r.track,r.t_end);
         r.left=clamp(ai.logit(r.x,opts.weights),-2.5,2.5);
       }
-      r.audio=hear(raw,r.t_end,next?Math.max(r.t_end+.5,next.t_start):Infinity,opts);
+      if(opts.impact&&r.track&&opts.ai){
+        const f=strike.inspect(r.track,r.t_end,opts.impact,opts.ball);
+        if(f){
+          const last=r.track.last,tail=last.path.at(-1),d=last.dir;
+          const bounced=last.hits.some(h=>h.side===(d>0?'right':'left'));
+          // Perspective can put the net over the far side. Suppress the
+          // original flight vote for geometrically ambiguous faults.
+          const uncertain=(last.label==='net'&&(tail.u*d>80||bounced))||
+            (last.label==='out'&&bounced);
+          const weight=Math.abs(r.left)<1 ? .60 : .12;
+          if(uncertain)r.left=0;
+          if(f.contact){
+            r.contact=f.contact;
+            r.left+=weight*clamp(ai.logit(f.x,opts.racket),-2.5,2.5);
+          }
+        }
+      }
+      const until=next?Math.max(r.t_end+.5,next.t_start):Infinity;
+      r.audio=hear(raw,r.t_end,until,opts);
+      if(opts.clear){
+        const a=r.audio,b=hear(opts.clear.raw,r.t_end,until,{zh:opts.clear.call,denoised:true});
+        // Keep the original time as anchor. Disagreeing peaks may be
+        // different voices, so give the second stream very little weight.
+        const f=Math.abs(a.at-b.at)<.8 ? .25 : .0375;
+        for(const key of ['left','right'])a[key]=a[key].map((v,j)=>(1-f)*v+f*b[key][j]);
+        a.heard=[argmax(a.left),argmax(a.right)];
+        const delay=a.at-r.t_end;
+        const plausible=delay>.8&&a.at<until-.45&&delay<8;
+        a.level=Math.min(1,(a.level+(b.level-a.level)*f)*(plausible?1.15:.6));
+        a.call=b.call;
+        a.cleanAt=b.at;
+      }
     }
     const need=opts.best_of?Math.ceil(opts.best_of/2):Infinity;
     const initial={a:0,b:0,gm:0,go:0,v:0,alpha:0};
@@ -263,7 +296,7 @@ const TableVoice=(()=>{
         const strong=(!evidence?.winner||evidence.winner===w)&&!conflict&&direct&&probability>=.8&&audio.level>=.75;
         points.push({t_start:r.t_start,t_end:r.t_end,winner:w,end_type:null,reason:null,note:'',rally:null,
           review:{kind:strong?'automatic':'estimate',game,a,b,at},
-          auto:{...(r.rescued?{event:'recovered'}:r.flag?.repeated?{event:'repeat'}:{}),...(audio.call&&at!==null?{speech:audio.call.codes,spokenAt:at}:{}),...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
+          auto:{...(r.contact?{contact:r.contact}:{}),...(r.rescued?{event:'recovered'}:r.flag?.repeated?{event:'repeat'}:{}),...(audio.call&&at!==null?{speech:audio.call.codes,spokenAt:audio.cleanAt??at}:{}),...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
             ...(evidence?{ball:evidence}:{}),...(view?{view}:{}),heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
           unsure:true});
       }else skipped.push({t_start:r.t_start,t_end:r.t_end,at,...(search?{event:r.flag.repeated?'repeat':r.flag.missing?'missing':'other'}:{})});

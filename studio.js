@@ -140,6 +140,7 @@ function createStudio(app) {
   }
 
   function stop(){
+    voice.hush();
     if(!playlist)return;
     video.pause();video.playbackRate=playlist.rate;playlist=null;
   }
@@ -256,7 +257,7 @@ function createStudio(app) {
     list.scrollTop=top;
     if(!r || !rows.some(fits)){el('editor').hidden=true;return;}
     voice.point(r,index);ballDetail(r);
-    el('let').hidden=current().voice?.engine!=='zh'||!r.auto||!r.check;
+    el('let').hidden=!['zh','pro'].includes(current().voice?.engine)||!r.auto||!r.check;
     put('title','第 '+nOf(r)+'　'+r.score_me+'–'+r.score_op+' → '+after(r));
     put('status',r.status+(r.check?' · 待核對':''));
     el('status').classList.toggle('check',r.check);
@@ -297,7 +298,7 @@ function createStudio(app) {
 
   el('let').onclick=()=>{
     const m=current(),p=m.points[index];
-    if(warn()||!p?.auto||m.voice?.engine!=='zh'||!info.rows[index]?.check)return;
+    if(warn()||!p?.auto||!['zh','pro'].includes(m.voice?.engine)||!info.rows[index]?.check)return;
     if(!confirm('將這一球移至未計分片段並重新計分？後續已確認的比分可能需要核對。'))return;
     stop();video.pause();voice.learn(p,true);
     if(!Array.isArray(m.voice.skipped))m.voice.skipped=[];
@@ -327,7 +328,7 @@ function createStudio(app) {
       if(start!==p.t_start||end!==p.t_end){
         if(p.auto){
           voice.learn(p,true);
-          delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
+          delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
         }
         delete p.ball;
       }
