@@ -1,0 +1,74 @@
+// Review priority, not a calibrated probability. No reference labels enter
+// the decision or the queue. Keep the winner and its evidence unchanged.
+const Confidence=(()=>{
+  const modes=[75,85,93],defaultLimit=85;
+  function rate(p){
+    const a=p.auto;
+    if(!a)return null;
+    let value=Math.min(100,Math.max(0,Number.isFinite(a.support)?100*a.support:0));
+    const why=[];
+    const reduce=(n,message)=>{value-=n;why.push(message);};
+    if(value<80)why.push('兩種得分順序支持度接近');
+    if(Number.isFinite(a.dissent)&&a.dissent>0)reduce(8*Math.min(3,a.dissent),'改變判讀方式後結果不一致');
+    if(a.revision)reduce(8,'已調整相鄰得分順序');
+    if(a.timeEdited)reduce(25,'已更動回合時間');
+    if(a.event)reduce(18,'疑似重發或補入回合');
+    if(a.view?.clear&&a.view.left!==a.view.expectedLeft)reduce(14,'發球位置與輪發不符');
+    if(a.ball?.winner&&a.ball.winner!==p.winner)reduce(14,'球路與得分方不符');
+    const f=a.flight;
+    if(!f||!Number.isFinite(f.left))reduce(12,'缺少末拍軌跡');
+    else{
+      if(Math.abs(f.left)<.4)reduce(8,'末拍沒有明顯傾向');
+      else if(((f.left>0)===f.meLeft)!==(p.winner==='me'))reduce(9,'末拍模型與試判不符');
+      if(Math.abs(f.x?.[1])>1.2)reduce(7,'球路末端與回合結束相隔較久');
+    }
+    if(!Array.isArray(a.heard))reduce(3,'沒有清楚報分');
+    else if(!a.direct){
+      const total=(p.review?.a??0)+(p.review?.b??0);
+      const difference=Math.abs(a.heard[0]+a.heard[1]-total);
+      reduce(difference>2?8:4,'報分候選與累計比分不同');
+    }
+    return {score:Math.max(0,Math.round(value)),why};
+  }
+  function annotate(points,alternates=[]){
+    for(const [i,p] of points.entries()){
+      if(!p.auto)continue;
+      p.auto.dissent=alternates.filter(list=>list[i]?.winner!==p.winner).length;
+      p.auto.confidence=rate(p).score;
+    }
+  }
+  // Hold timing fixed for comparison. Reuse the digit networks across passes.
+  function evaluate(decode,raw,options){
+    const memo=fn=>{
+      if(!fn)return fn;
+      const seen=new Map();
+      return t=>{if(!seen.has(t))seen.set(t,fn(t));return seen.get(t);};
+    };
+    const opts={...options,zh:memo(options.zh)};
+    if(opts.clear)opts.clear={...opts.clear,call:memo(opts.clear.call)};
+    const result=decode(raw,opts),variants=[];
+    if(opts.swing&&result.points.length){
+      const times=result.points.map(({t_start,t_end})=>({t_start,t_end}));
+      const common={...opts,times,swing:null};
+      // Remove denoised calls, flight votes, or learned motion weights in turn.
+      for(const variant of [{clear:null},{weights:null,racket:null},{ai:false,impact:null}]){
+        variants.push(decode(raw,{...common,...variant}).points);
+      }
+    }
+    annotate(result.points,variants);
+    return result;
+  }
+  function selected(r,limit=defaultLimit){
+    if(r.conflict)return true;
+    if(!r.check)return false;
+    if(!r.auto)return true;
+    const score=rate(r).score;
+    return score<limit||!!r.auto.timeEdited||!!r.auto.revision||!!r.auto.event;
+  }
+  function queue(rows,limit){
+    return rows.filter(r=>selected(r,limit)).sort((a,b)=>
+      Number(!!b.conflict)-Number(!!a.conflict)||(rate(a)?.score??0)-(rate(b)?.score??0)||a.i-b.i);
+  }
+  return {evaluate,annotate,rate,selected,queue,modes,defaultLimit};
+})();
+if(typeof module!=='undefined')module.exports=Confidence;

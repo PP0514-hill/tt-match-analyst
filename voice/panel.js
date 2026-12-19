@@ -1,4 +1,4 @@
-function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
+function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit}) {
   const {current,source,video,$}=app;
   const ui=name=>$('voice-'+name);
   const say=msg=>ui('state').textContent=msg;
@@ -23,6 +23,12 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
   const zhBytes=aiBytes+4*Mandarin.count;
   const proBytes=zhBytes+4*(Mandarin.count+Strike.size);
   const actionBytes=proBytes+4*(Swing.count+Recovery.size);
+  const blind=()=>ui('engine').value==='action'&&ui('blind').checked;
+  function lock(){
+    ui('validation').hidden=ui('engine').value!=='action';
+    if(blind())ui('mode').selectedIndex=0;
+    for(const id of ['mode','learn','train','speaker'])ui(id).disabled=!!job||blind();
+  }
   const enhanced=()=>['pro','action'].includes(ui('engine').value);
   const speaker=()=>enhanced()?ui('speaker').value.trim():'';
   const key='tt.flight.v1';
@@ -54,6 +60,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
   }catch{}
   counts();
   function learn(p,remove=false){
+    if(current().voice?.audit||blind())return;
     const next=PointAI.update(samples,current().video_fp,p,!remove&&ui('learn').checked);
     const m=current(),a=p.auto;
     if(remove||p.review?.kind==='estimate'||a?.speech){
@@ -69,15 +76,16 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     reset();calls=[];save([]);say('已清除學習紀錄，下次辨識使用原始模型。');
   };
   function updateProfile(){
-    const action=profile?.byteLength===actionBytes,pro=action||profile?.byteLength===proBytes,zh=pro||profile?.byteLength===zhBytes,ai=zh||profile?.byteLength===aiBytes,fusion=ai||profile?.byteLength===TableVision.profileBytes;
+    const action=profile?.byteLength>=actionBytes,pro=action||profile?.byteLength===proBytes,zh=pro||profile?.byteLength===zhBytes,ai=zh||profile?.byteLength===aiBytes,fusion=ai||profile?.byteLength===TableVision.profileBytes;
     for(const o of ui('engine').options)o.disabled=o.value==='action'?!action:o.value==='pro'?!pro:o.value==='zh'?!zh:o.value==='ai'?!ai:!fusion&&o.value!=='audio';
     ui('engine').value=action?'action':pro?'pro':zh?'zh':ai?'ai':fusion?'track':'audio';
     updateTip();
-    ui('profile').textContent=profile?(action?'已載入 v18 揮拍與球路辨識檔':pro?'已載入 v17 人聲與末拍辨識檔':zh?'已載入 v16 中文報分辨識檔':ai?'已載入桌球 AI 辨識檔':fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
+    ui('profile').textContent=profile?(profile.byteLength>actionBytes?'已載入 v19 信心核對辨識檔':action?'已載入 v18 揮拍與球路辨識檔':pro?'已載入 v17 人聲與末拍辨識檔':zh?'已載入 v16 中文報分辨識檔':ai?'已載入桌球 AI 辨識檔':fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
     ui('forget').hidden=!profile;
     ui('pick').textContent=profile?'更換辨識檔':'匯入辨識檔';
   }
   function updateTip(){
+    lock();
     counts();
     ui('tip').textContent=ui('engine').value==='action'?
       '包含人聲降噪與末拍判讀。適合固定橫拍、近左遠右。相鄰兩球若得分順序可疑，會重新比較兩種順序，請在「連續判分修正」核對。':
@@ -99,11 +107,12 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     const file=e.target.files[0];e.target.value='';
     if(!file)return;
     try {
-      if(![TableVision.audioBytes,TableVision.profileBytes,aiBytes,zhBytes,proBytes,actionBytes].includes(file.size))throw Error('請選擇相容的 .ttvoice 辨識檔。');
+      if(!(file.size>actionBytes&&file.size<=actionBytes+32768)&&![TableVision.audioBytes,TableVision.profileBytes,aiBytes,zhBytes,proBytes,actionBytes].includes(file.size))throw Error('請選擇相容的 .ttvoice 辨識檔。');
       const bytes=await file.arrayBuffer();
       if(new TextDecoder().decode(bytes.slice(0,8))!=='TTSCORE1' ||
-          !new Float32Array(bytes,8).every(x=>Number.isFinite(x)&&Math.abs(x)<1000))
+          !new Float32Array(bytes,8,(Math.min(bytes.byteLength,actionBytes)-8)/4).every(x=>Number.isFinite(x)&&Math.abs(x)<1000))
         throw Error('這份辨識檔損壞或版本不相符。');
+      if(bytes.byteLength>actionBytes)await Validation.manifest(bytes,actionBytes);
       reset();profile=bytes;updateProfile();say('已載入，請確認首發和報分順序。');
       await db('put',bytes).catch(()=>say('這次可用，瀏覽器無法儲存辨識檔。'));
     }catch(e){say(e.message);}
@@ -113,7 +122,8 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     catch{say('瀏覽器無法移除儲存的辨識檔。');}
   };
   function running(on){
-    for(const id of ['pick','forget','run','first','order','mode','engine','speaker','learn','clear','train'])ui(id).disabled=on;
+    for(const id of ['blind','pick','forget','run','first','order','mode','engine','speaker','learn','clear','train'])ui(id).disabled=on;
+    lock();
     ui('stop').hidden=ui('progress').hidden=!on;
   }
   function reset(){
@@ -121,7 +131,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     candidate=null;ui('apply').hidden=true;
   }
   ui('stop').onclick=()=>{reset();say('已取消，原有逐分紀錄未變更。');};
-  for(const id of ['first','order','mode','engine'])ui(id).onchange=()=>{
+  for(const id of ['first','order','mode','engine','blind'])ui(id).onchange=()=>{
     updateTip();
     if(candidate){reset();say('設定已變更，請重新辨識。');}
   };
@@ -139,8 +149,10 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       return say('請到比賽設定選擇單打、每局 11 分、從第一局開始。');
     if(file.size>1500000000)return say('影片過大，請先轉成 1.5 GB 以內的 MP4。');
     const opts={first_server:ui('first').value,best_of:+meta.best_of,order:ui('order').value};
+    const isolated=blind();
+    if(training&&(isolated||m.voice?.audit))return say('驗證草稿不參與學習。');
     const enhance=enhanced();
-    if(enhance)opts.speaker=speaker();
+    if(enhance)opts.speaker=isolated?'':speaker();
     const zh=enhance||training||ui('engine').value==='zh';
     let labels;
     if(training){
@@ -152,7 +164,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
         Mandarin.target(r.ev,opts.first_server,opts.order));
       if(!labels.length)return say('沒有含時間的已核對報分。請先重聽並套用報分，暫估與自動草稿不會加入。');
       if(!confirm('使用本場 '+labels.length+' 筆已核對報分重新訓練？請確認首發與報分順序。只在本機保存數值特徵，本場的報分樣本將整批更新。'))return;
-    }else if(ui('mode').selectedIndex===1){
+    }else if(!isolated&&ui('mode').selectedIndex===1){
       if(!m.points.length)return say('尚無可沿用的逐分時間。');
       opts.times=m.points.map(({t_start,t_end})=>({t_start,t_end}));
     }
@@ -166,6 +178,14 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     };
     running(true);say('正在本機解碼音軌，請保持分頁開啟。');ui('progress').value=1;
     try{
+      let auditMeta;
+      if(isolated){
+        const record=await Validation.manifest(profile,actionBytes);
+        const key=await Validation.fingerprint(file),fp=app.videoFp(file);
+        if(job!==task)return;
+        const used=[...samples,...calls].some(r=>r.key===Mandarin.source(fp));
+        auditMeta={...opts,fp,key,model:record.model,category:Validation.category(record,key,used)};
+      }
       const ac=new OfflineAudioContext(1,1,16000);
       const audio=await ac.decodeAudioData(await file.arrayBuffer());
       if(job!==task)return;
@@ -188,7 +208,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
           const model=new Float32Array(profile,TableVision.profileBytes,PointAI.count+PointAI.size);
           detector=PointAI.detector(model.subarray(0,PointAI.count));
           opts.ai=true;
-          Object.assign(opts,PointAI.adapt(model.subarray(PointAI.count),ui('learn').checked?samples:[],app.videoFp(file)));
+          Object.assign(opts,PointAI.adapt(model.subarray(PointAI.count),!isolated&&ui('learn').checked?samples:[],app.videoFp(file)));
         }
         const motion=ui('engine').value==='action'?[]:null;
         const capture=motion?(t,rgb,prev)=>motion.push([Math.fround(t),Swing.sample(rgb,prev)]):null;
@@ -207,9 +227,9 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
         if(sampler)opts.ball={frames:sampler.frames,edges:sampler.edges};
       }
       say('正在載入辨識引擎，首次約需下載 30 MB。');
-      const worker=task.worker=new Worker('voice/recognize.js?v=18');
+      const worker=task.worker=new Worker('voice/recognize.js?v=19');
       worker.onerror=()=>fail(Error('無法啟動本機引擎，請從正式網站用桌面 Chrome 重試。'));
-      worker.onmessage=({data})=>{
+      worker.onmessage=async({data})=>{
         if(job!==task)return;
         if(data.error)return fail(Error(data.error));
         if(data.percent){
@@ -238,7 +258,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
               calls=next;save(samples);reset();
               return say('已處理 '+labels.length+' 筆報分，下次分析其他影片將重新訓練。本場紀錄不變。');
             }
-            const model=Mandarin.fit(ui('learn').checked?calls:[],app.videoFp(file),id,opts.speaker);
+            const model=Mandarin.fit(!isolated&&ui('learn').checked?calls:[],app.videoFp(file),id,opts.speaker);
             const classify=t=>model.apply(Mandarin.classify(signal,weights,t));
             if(enhance){
               const baseWeights=new Float32Array(profile,aiBytes,Mandarin.count);
@@ -253,18 +273,20 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
             if(!data.vision)throw Error('影像引擎未載入，請重新整理。');
             opts.vision=data.vision;
           }
-          const result=TableVoice.decode(data.raw,opts);
+          const result=Confidence.evaluate(TableVoice.decode,data.raw,opts);
           const n=result.points.length;
           if(!n)throw Error('沒有辨識出回合。');
           const heardCount=result.points.filter(p=>p.auto.heard).length;
+          const audit=isolated?await Validation.freeze(auditMeta,result):undefined;
+          if(job!==task)return;
           reset();
-          candidate={result,opts,raw:data.raw,m,file};
+          candidate={audit,result,opts,raw:data.raw,m,file};
           const conflicts=result.points.filter(p=>p.auto.view?.clear&&p.auto.view.left!==p.auto.view.expectedLeft).length;
           const tracked=result.points.filter(p=>p.auto.ball?.paths?.length).length;
           const ballMsg=tracking?(tracked?'追蹤到 '+tracked+' 球的部分球路。':'無法辨認桌面或白球，已改用影像與報分。'):'';
           const contacts=enhance?'找到 '+result.points.filter(p=>p.auto.contact).length+' 個疑似末拍。':'';
           const changes=opts.swing?'疑似揮拍 '+result.points.filter(p=>p.auto.swing).length+' 球，調整 '+result.points.filter(p=>p.auto.revision).length/2+' 組得分順序。':'';
-          say(changes+contacts+(zh?'跨場訓練採用 '+opts.examples+' 筆末拍、'+opts.callCount+' 筆報分。':opts.ai?'桌球 AI 已採用其他影片的 '+opts.examples+' 筆學習紀錄。':'')+ballMsg+(fusion?'交叉判讀完成，發球側不符 '+conflicts+' 球。':'')+'建議計入 '+n+' 球，找到 '+heardCount+' 個疑似報分，另略過 '+result.skipped.length+' 段。分數可能有誤，請核對後再輸出。');
+          say((audit?Validation.titles[audit.data.category]+' · 已保存原始判分。':'')+changes+contacts+(zh?'跨場訓練採用 '+opts.examples+' 筆末拍、'+opts.callCount+' 筆報分。':opts.ai?'桌球 AI 已採用其他影片的 '+opts.examples+' 筆學習紀錄。':'')+ballMsg+(fusion?'交叉判讀完成，發球側不符 '+conflicts+' 球。':'')+'建議計入 '+n+' 球，找到 '+heardCount+' 個疑似報分，另略過 '+result.skipped.length+' 段。分數可能有誤，請核對後再輸出。');
           ui('apply').hidden=false;
         }catch(e){fail(e);}
       };
@@ -276,12 +298,12 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
   ui('apply').onclick=()=>{
     if(warn()||!candidate)return;
     const {result,opts,m,file,raw}=candidate;
-    if(current()!==m||file!==source()){reset();say('影片已變更，請重新辨識。');return;}
+    if(current()!==m||file!==source()||+m.meta.best_of!==opts.best_of){reset();say('影片或賽制已變更，請重新辨識。');return;}
     const id='auto-'+crypto.randomUUID();
     const draft={schema:'tt-match/2',id,meta:{...m.meta,first_server:opts.first_server,
       title:(m.meta.title||file.name)+' · 自動草稿',note:opts.ball?'球路、動作與報分試判，待人工核對。':opts.vision?'影像、報分與規則交叉試判，待人工核對。':'音訊試判，待人工核對。'},
       video:file.name,video_fp:app.videoFp(file),points:result.points,
-      voice:{speechId:opts.speechId,callCount:opts.callCount,speaker:opts.speaker,version:opts.swing?7:opts.clear?6:opts.zh?5:opts.ai?4:opts.ball?3:opts.vision?2:1,examples:opts.examples,engine:opts.swing?'action':opts.clear?'pro':opts.zh?'zh':opts.ai?'ai':opts.ball?'track':opts.vision?'fusion':'audio',order:opts.order,skipped:result.skipped,sourceId:m.id}};
+      voice:{audit:candidate.audit,speechId:opts.speechId,callCount:opts.callCount,speaker:opts.speaker,version:opts.swing?8:opts.clear?6:opts.zh?5:opts.ai?4:opts.ball?3:opts.vision?2:1,examples:opts.examples,engine:opts.swing?'action':opts.clear?'pro':opts.zh?'zh':opts.ai?'ai':opts.ball?'track':opts.vision?'fusion':'audio',order:opts.order,skipped:result.skipped,sourceId:m.id}};
     session={id,opts,raw,original:m,file};
     reset();switchTo(draft);
     ui('box').open=false;
@@ -298,7 +320,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       ui('first').value=m.meta.first_server==='op'?'op':'me';
       ui('order').value=m.voice?.order==='fixed'?'fixed':'server';
       ui('mode').selectedIndex=0;
-      say(m.voice?'自動草稿可先看「智慧核對」，報分不清時請對照原片。':'原有逐分紀錄不會被覆寫。');
+      say(m.voice?'自動草稿可先看「信心核對」，報分不清時請對照原片。':'原有逐分紀錄不會被覆寫。');
     }
     ui('mode').options[1].disabled=!m.points.length;
     ui('return').hidden=session?.id!==m.id;
@@ -441,7 +463,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       try{
         const locks=m.points.map(p=>['confirmed','call'].includes(p.review?.kind)?p.review:null);
         locks[index]={game:r.game,a,b};
-        const {points}=TableVoice.decode(session.raw,{...session.opts,first_server:m.meta.first_server,best_of:+m.meta.best_of,
+        const {points}=Confidence.evaluate(TableVoice.decode,session.raw,{...session.opts,first_server:m.meta.first_server,best_of:+m.meta.best_of,
           times:m.points.map(({t_start,t_end})=>({t_start,t_end})),locks});
         const changes=points.filter((p,i)=>p.winner!==m.points[i].winner);
         if(!confirm('以第 '+r.game+' 局 '+a+'–'+b+' 重新推算，共改判 '+changes.length+' 球。手動確認的其他比分會保留。要套用嗎？'))return;
@@ -450,6 +472,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
           if(i!==index && locks[i])return old;
           if(i===index){p.review={...p.review,kind:'call',at:r.ev.at};delete p.unsure;}
           if(old.auto?.event)p.auto.event=old.auto.event;
+          p.auto.confidence=Confidence.rate(p).score;
           const changed=p.winner!==old.winner;
           const out={...old,...p,note:old.note,rally:old.rally,unsure:!!p.unsure,
             end_type:changed?null:old.end_type,reason:changed?null:old.reason};
@@ -457,7 +480,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
           return out;
         });
         learn(m.points[index],true);
-        $('st-filter').value='all';app.changed();select(index);
+        afterStructureEdit();
       }catch(e){app.toast(e.message);}
     };
   }

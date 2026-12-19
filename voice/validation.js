@@ -1,0 +1,89 @@
+// Local reproducibility checks. Fingerprints catch renamed copies, not edits.
+// The checksum detects accidental edits; it does not authenticate a reference.
+const Validation=(()=>{
+  const utf=s=>new TextEncoder().encode(s);
+  async function hash(bytes){
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+  }
+  async function fingerprint(file){
+    const size=65536;
+    const parts=[0,Math.max(0,Math.floor((file.size-size)/2)),Math.max(0,file.size-size)];
+    return hash(await new Blob([String(file.size),...parts.map(i=>file.slice(i,i+size))]).arrayBuffer());
+  }
+  async function manifest(bytes,length){
+    const model=await hash(bytes.slice(0,length));
+    if(bytes.byteLength===length)return {model};
+    try{
+      const record=JSON.parse(new TextDecoder().decode(bytes.slice(length)));
+      if(record.version===19&&record.model===model&&[record.training,record.development].every(
+        list=>Array.isArray(list)&&list.every(x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x))))return record;
+    }catch{}
+    throw Error('辨識檔與來源清單不符。');
+  }
+  function category(record,key,used){
+    if(record.training?.includes(key))return 'training';
+    if(record.development?.includes(key))return 'development';
+    if(used)return 'local';
+    return record.version===19?'candidate':'unknown';
+  }
+  const titles={training:'訓練片重測',development:'開發片重測',local:'本機有學習紀錄',candidate:'新片候選，請確認未曾用於訓練或調整規則',unknown:'辨識檔未提供來源清單'};
+  async function freeze(meta,result){
+    const rows=result.points.map(p=>({t:p.t_end,w:p.winner,c:p.auto.confidence,
+      force:!!(p.auto.revision||p.auto.event),game:p.review.game,a:p.review.a,b:p.review.b}));
+    const data={...meta,version:19,created:new Date().toISOString(),rows,skipped:result.skipped.length};
+    return {data,checksum:await hash(utf(JSON.stringify(data)))};
+  }
+  function reference(data,ref){
+    const m=ref?.meta;
+    if(!data.fp||data.fp!==ref?.video_fp)throw Error('請選取相同原片的逐分 JSON（檔名與大小須相同）。');
+    if(!m||m.first_server!==data.first_server||+m.best_of!==data.best_of||+m.game_to!==11||
+      m.mode==='doubles'||+m.start_games_me||+m.start_games_op||![1,3,5,7,9].includes(data.best_of))
+      throw Error('請核對參考檔的賽制、我方與首發。');
+    if(!Array.isArray(ref.points)||!ref.points.length||ref.points.length>5000||ref.points.some(p=>!p||p.ai||p.auto)||ref.voice)
+      throw Error('需要獨立記錄的完整逐分資料，請勿使用自動草稿。');
+    let last=-1,a=0,b=0,gm=0,go=0;
+    const done=()=>Math.max(gm,go)>data.best_of/2;
+    return ref.points.map((p,i)=>{
+      if(done()||!['me','op'].includes(p.winner)||!Number.isFinite(p.t_end)||p.t_end<0||p.t_end<=last)
+        throw Error('參考檔的時間或得分順序有誤。');
+      last=p.t_end;
+      p.winner==='me'?a++:b++;
+      const e=p.review,game=gm+go+1;
+      if(e&&e.kind!=='manual'&&(e.game!==game||e.a!==a||e.b!==b||!['confirmed','call','estimate'].includes(e.kind)))
+        throw Error('參考檔第 '+(i+1)+' 分與累計比分不符。');
+      const row={t:last,w:p.winner,game,a,b,uncertain:!!p.unsure||e?.kind==='estimate'};
+      if(Math.max(a,b)>=11&&Math.abs(a-b)>=2){a>b?gm++:go++;a=b=0;}
+      if(i===ref.points.length-1&&!done())throw Error('參考檔尚未完賽。');
+      return row;
+    });
+  }
+  async function compare(audit,ref,limit=85){
+    const data=audit?.data;
+    if(!data||data.version!==19||await hash(utf(JSON.stringify(data)))!==audit.checksum)
+      throw Error('原始判分紀錄不完整，請重新驗證。');
+    const truth=reference(data,ref),pred=data.rows,edges=[];
+    // Closest end time first, stable ties by reference then prediction.
+    for(const [j,r] of truth.entries())for(const [i,p] of pred.entries()){
+      const delta=Math.abs(r.t-p.t);
+      if(delta<=2)edges.push({j,i,delta});
+    }
+    const used=new Set(),matches=new Map();
+    for(const {i,j} of edges.sort((a,b)=>a.delta-b.delta)){
+      if(!used.has(j)&&!matches.has(i)){used.add(j);matches.set(i,j);}
+    }
+    const list=pred.map((p,i)=>{
+      const j=matches.get(i),r=truth[j];
+      return {p,i,j,r,ok:p.w===r?.w,low:p.force||p.c<limit};
+    });
+    const missing=truth.filter((_,j)=>!used.has(j));
+    const count=f=>list.filter(f).length;
+    const ok=count(x=>x.ok),low=count(x=>x.low),fixed=count(x=>x.low&&x.r&&!x.ok);
+    const certain=truth.filter(r=>!r.uncertain).length;
+    return {list,missing,total:truth.length,n:pred.length,extra:pred.length-matches.size,
+      ok,low,fixed,highWrong:count(x=>!x.low&&x.r&&!x.ok),certain,certainOk:count(x=>x.ok&&!x.r.uncertain),
+      scoreOk:count(({p,r})=>r&&p.game===r.game&&p.a===r.a&&p.b===r.b)};
+  }
+  return {hash,fingerprint,manifest,category,titles,freeze,compare};
+})();
+if(typeof module!=='undefined')module.exports=Validation;

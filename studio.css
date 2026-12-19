@@ -83,3 +83,10 @@ body[data-tab=studio] #btnUndo{display:none}
 .st-learn{padding:12px;border-radius:10px;background:#f1f6f8}
 .st-learn label{font-size:14px;display:flex;align-items:center;gap:5px}
 .st-learn input[type=checkbox]{width:16px;height:16px;accent-color:#146c58}
+.st-audit{border-radius:12px;border:1px solid #badbd2;padding:14px;background:#f1f8f6;color:#164d43;gap:9px}
+.st-audit .cap,#st-confidence{color:#3e625a;line-height:1.6}
+.st-confidence{display:block;font-size:11px;color:#345f58;margin-top:3px}
+#st-workload,#st-outcome{font-size:14px;line-height:1.65;white-space:pre-line;font-variant-numeric:tabular-nums}
+#st-audit{border-top:1px solid #c5dfd9;padding-top:12px;gap:7px}
+#st-compare{justify-self:start}
+#st-outcome:empty,#st-confidence:empty{display:none}
