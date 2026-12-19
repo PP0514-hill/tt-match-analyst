@@ -231,7 +231,7 @@ function createStudio(app) {
   }
   el('trail').onchange=draw;
   const serveMismatch=r=>r.check && r.auto?.view?.clear && r.auto.view.left!==r.auto.view.expectedLeft;
-  const fits=r=>({all:true,smart:r.check,ball:ballMismatch(r),fault:!!flight(r)?.label,serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const fits=r=>({all:true,smart:r.check,revision:!!r.auto?.revision,swing:!!r.auto?.swing,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(queue()[0]?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -257,7 +257,7 @@ function createStudio(app) {
     list.scrollTop=top;
     if(!r || !rows.some(fits)){el('editor').hidden=true;return;}
     voice.point(r,index);ballDetail(r);
-    el('let').hidden=!['zh','pro'].includes(current().voice?.engine)||!r.auto||!r.check;
+    el('let').hidden=!['zh','pro','action'].includes(current().voice?.engine)||!r.auto||!r.check;
     put('title','第 '+nOf(r)+'　'+r.score_me+'–'+r.score_op+' → '+after(r));
     put('status',r.status+(r.check?' · 待核對':''));
     el('status').classList.toggle('check',r.check);
@@ -298,7 +298,7 @@ function createStudio(app) {
 
   el('let').onclick=()=>{
     const m=current(),p=m.points[index];
-    if(warn()||!p?.auto||!['zh','pro'].includes(m.voice?.engine)||!info.rows[index]?.check)return;
+    if(warn()||!p?.auto||!['zh','pro','action'].includes(m.voice?.engine)||!info.rows[index]?.check)return;
     if(!confirm('將這一球移至未計分片段並重新計分？後續已確認的比分可能需要核對。'))return;
     stop();video.pause();voice.learn(p,true);
     if(!Array.isArray(m.voice.skipped))m.voice.skipped=[];
@@ -328,7 +328,7 @@ function createStudio(app) {
       if(start!==p.t_start||end!==p.t_end){
         if(p.auto){
           voice.learn(p,true);
-          delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
+          delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
         }
         delete p.ball;
       }

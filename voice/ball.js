@@ -41,7 +41,7 @@ const TableBall=(()=>{
     if(model)for(const p of result)model(p,patch(prev,now,next,p));
     return result;
   }
-  function sampler(model){
+  function sampler(model,onFrame){
     const canvas=document.createElement('canvas');
     canvas.width=W;canvas.height=H;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -54,6 +54,7 @@ const TableBall=(()=>{
       const rgb=ctx.getImageData(0,0,W,H).data;
       const gray=buffers[count%3];
       for(let i=0;i<gray.length;i++)gray[i]=rgb[i*4+1];
+      if(count&&onFrame)onFrame(sample.timestamp,rgb,buffers[(count+2)%3]);
       if(count%30===0){
         const line=[];
         for(let x=295;x<746;x+=5){
@@ -279,6 +280,19 @@ const TableBall=(()=>{
       }
     }
     ctx.globalAlpha=1;
+    if(ball.bridges||ball.forecast){
+      ctx.save();ctx.setLineDash([5,5]);ctx.lineWidth=2.6;ctx.strokeStyle='#ffa746';
+      const bridges=Array.isArray(ball.bridges)?ball.bridges:[];
+      for(const line of [...bridges,ball.forecast]){
+        if(!Array.isArray(line)||line.length<2||line.length>8||
+           !line.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))continue;
+        if(time<line[0][0]-.02||time>line.at(-1)[0]+.46)continue;
+        ctx.beginPath();ctx.moveTo(line[0][1],line[0][2]);
+        for(const [t,x,y] of line.slice(1))if(t<=time+.02)ctx.lineTo(x,y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     for(const h of ball.landings){
       if(!h||![h.t,h.x,h.y].every(Number.isFinite)||time<h.t-.03||time>h.t+.6)continue;
       ctx.beginPath();ctx.ellipse(h.x,h.y+4,14,6,0,0,Math.PI*2);

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ECEAE5">
-<!-- 再來一顆 v17.0 · 本機復盤 -->
+<!-- 再來一顆 v18.0 · 本機復盤 -->
 <title>再來一顆｜桌球逐分復盤</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -353,7 +353,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 .rallypick .rp:hover{background:var(--pp-bg-card-sub)}
 .rallypick .rp.sel{border-color:var(--pp-accent);background:var(--pp-accent-soft);color:var(--pp-accent-deep)}
 @media(pointer:coarse){.rallypick .rp{height:40px;min-width:40px}}
-</style><link rel="stylesheet" href="studio.css?v=17"></head><body>
+</style><link rel="stylesheet" href="studio.css?v=18"></head><body>
 
 <header class="top"><div class="top-in">
   <h1>再來一顆<span class="sub">桌球逐分復盤</span> <span id="matchTitleTop">未命名比賽</span></h1>
@@ -547,7 +547,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
           <button id="voice-forget" class="btn small" hidden>移除</button>
         </div>
         <div class="row">
-          <label class="f st-flex">判讀方式<select id="voice-engine"><option value="pro" disabled>人聲降噪＋個人報分＋末拍辨識</option><option value="zh" disabled>中文報分＋桌球 AI＋重發與漏球檢查</option><option value="ai" disabled>桌球 AI＋球路＋報分</option><option value="track" disabled>球路追蹤＋影像＋聲音＋規則</option><option value="fusion" disabled>影像＋聲音＋規則</option><option value="audio" selected>聲音＋規則</option></select></label>
+          <label class="f st-flex">判讀方式<select id="voice-engine"><option value="action" disabled>揮拍辨識＋遮擋預測＋連續判分修正</option><option value="pro" disabled>人聲降噪＋個人報分＋末拍辨識</option><option value="zh" disabled>中文報分＋桌球 AI＋重發與漏球檢查</option><option value="ai" disabled>桌球 AI＋球路＋報分</option><option value="track" disabled>球路追蹤＋影像＋聲音＋規則</option><option value="fusion" disabled>影像＋聲音＋規則</option><option value="audio" selected>聲音＋規則</option></select></label>
         </div>
         <div id="voice-personal" hidden>
           <label class="f">報分者代號（選填）<input id="voice-speaker" type="text" list="voice-speakers" maxlength="40" placeholder="未指定／多人" autocomplete="off"></label>
@@ -630,6 +630,15 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
         <button class="btn small" id="voice-contact" hidden>▶ 慢看末拍</button>
         <span class="cap" id="voice-strike" hidden></span>
       </div>
+      <div class="st-stack" id="voice-motion" hidden>
+        <div class="row">
+          <button class="btn small" id="voice-swing" hidden>慢看揮拍</button>
+          <button class="btn small" id="voice-gap" hidden>慢看球路缺口</button>
+          <button class="btn small" id="voice-pair" hidden>回看連續兩球</button>
+        </div>
+        <div class="cap" id="voice-action"></div>
+        <div class="st-note" id="voice-revision" hidden></div>
+      </div>
       <button class="btn small" id="voice-anchor" hidden>用上方比分回推，保留其他已確認比分</button>
       <div class="row">
         <button class="btn" id="st-confirm">確認無誤</button>
@@ -647,7 +656,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </details>
     </div>
     <div class="card st-stack">
-      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="smart">智慧核對順序</option><option value="priority">優先核對</option><option value="ball">球路與判分不符</option><option value="fault">疑似失誤</option><option value="serve">發球側不符</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
+      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="smart">智慧核對順序</option><option value="revision">連續判分修正</option><option value="swing">疑似揮拍</option><option value="gap">預測球路</option><option value="priority">優先核對</option><option value="ball">球路與判分不符</option><option value="fault">疑似失誤</option><option value="serve">發球側不符</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
       <div class="cap">＊ 包含暫估及相鄰得分不確定的回合。選一列可直接重聽。</div>
       <div class="st-list" id="st-points"></div>
       <div class="row"><button class="btn small" id="st-csv">下載核對表 CSV</button><button class="btn small" id="st-annot">回到標註</button></div>
@@ -905,16 +914,18 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 
 <dialog id="st-dialog"><div class="st-stack"><h2>本機製作 MP4</h2><progress id="st-progress" max="1" value="0"></progress><div id="st-percent" class="cap"></div><button class="btn" id="st-cancel">取消輸出</button></div></dialog>
 <script src="vendor/mediabunny-1.66.8.min.js"></script>
-<script src="review.js?v=17"></script>
+<script src="review.js?v=18"></script>
 <script src="mp4.js"></script>
-<script src="voice/vision.js?v=17"></script>
-<script src="voice/ball.js?v=17"></script>
-<script src="voice/point-ai.js?v=17"></script>
-<script src="voice/mandarin.js?v=17"></script>
-<script src="voice/strike.js?v=17"></script>
-<script src="voice/score.js?v=17"></script>
-<script src="voice/panel.js?v=17"></script>
-<script src="studio.js?v=17"></script>
+<script src="voice/vision.js?v=18"></script>
+<script src="voice/ball.js?v=18"></script>
+<script src="voice/point-ai.js?v=18"></script>
+<script src="voice/mandarin.js?v=18"></script>
+<script src="voice/strike.js?v=18"></script>
+<script src="voice/swing.js?v=18"></script>
+<script src="voice/recovery.js?v=18"></script>
+<script src="voice/score.js?v=18"></script>
+<script src="voice/panel.js?v=18"></script>
+<script src="studio.js?v=18"></script>
 <script>
 (() => {
 'use strict';

@@ -1,7 +1,7 @@
 'use strict';
 // Worker-local models. Files contain only numeric parameters; never load code
 // or an arbitrary ONNX graph from a user's profile.
-importScripts('ort.wasm.min.js','vision.js?v=17','acoustics.js?v=17','strike.js?v=17');
+importScripts('ort.wasm.min.js','vision.js?v=18','acoustics.js?v=18','strike.js?v=18');
 ort.env.wasm.numThreads=1;
 ort.env.wasm.wasmPaths=new URL('./',self.location.href).href;
 ort.env.logLevel='error';

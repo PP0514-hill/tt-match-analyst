@@ -92,6 +92,7 @@ const PointAI=(()=>{
     const a=r.auto,why=[];
     const support=Number.isFinite(a?.support)?Math.max(0,Math.min(1,a.support)):0;
     let risk=1-support;
+    if(a?.revision){risk+=.85;why.push('已調整相鄰兩球，請成對核對');}
     if(a?.event==='repeat'){risk+=.55;why.push('已計分，疑似重發');}
     if(a?.event==='recovered'){risk+=.55;why.push('已補入短回合');}
     if(r.conflict){risk+=2;why.push('前後比分衝突');}

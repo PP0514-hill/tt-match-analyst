@@ -1,6 +1,7 @@
 // Inputs are 50 Hz acoustic features, optional 10 Hz court motion, match rules and,
 // optionally, rally boundaries. No winner, score, or call time is read.
 const TableVoice=(()=>{
+  const recovery=typeof module!=='undefined'?require('./recovery.js'):Recovery;
   const strike=typeof module!=='undefined'?require('./strike.js'):Strike;
   const ai=typeof module!=='undefined'?require('./point-ai.js'):PointAI;
   const ball=typeof module!=='undefined'?require('./ball.js'):TableBall;
@@ -269,7 +270,7 @@ const TableVoice=(()=>{
     let total=-Infinity;
     for(const node of layer){node.beta=0;total=logadd(total,node.alpha);}
     let winner=layer[0];
-    const points=[],skipped=[];
+    const points=[],skipped=[],checks=[];
     for(let i=rs.length-1;i>=0;i--){
       const r=rs[i],p=winner.from,w=winner.w,audio=r.audio;
       let mass=-Infinity;
@@ -299,8 +300,22 @@ const TableVoice=(()=>{
           auto:{...(r.contact?{contact:r.contact}:{}),...(r.rescued?{event:'recovered'}:r.flag?.repeated?{event:'repeat'}:{}),...(audio.call&&at!==null?{speech:audio.call.codes,spokenAt:audio.cleanAt??at}:{}),...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
             ...(evidence?{ball:evidence}:{}),...(view?{view}:{}),heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
           unsure:true});
+        if(opts.swing&&r.track&&evidence){
+          const f=recovery.inspect(r.track,r.t_end,opts.swing,opts.ball.frames);
+          const point=points.at(-1);
+          if(f.action)point.auto.swing=f.action;
+          if(f.links?.length)evidence.bridges=f.links;
+          if(f.forecast?.length)evidence.forecast=f.forecast;
+          if(f.recovered)evidence.recovered=f.recovered;
+          checks.push({p:point,lock:opts.locks?.[i],meLeft:leftIsMe(p,opts),track:r.track,
+            old:r.left,f,alternative:clamp(ai.logit(f.x,opts.sweight),-2.5,2.5),audio});
+        }
       }else skipped.push({t_start:r.t_start,t_end:r.t_end,at,...(search?{event:r.flag.repeated?'repeat':r.flag.missing?'missing':'other'}:{})});
       winner=p;
+    }
+    checks.reverse();
+    for(let i=1;i<checks.length;i++){
+      if(recovery.exchange(checks[i-1],checks[i],opts.best_of))i++;
     }
     return {points:points.reverse(),skipped:skipped.reverse(),candidates:rs.length};
   }
