@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ECEAE5">
-<!-- 再來一顆 v14.0 · 本機復盤 -->
+<!-- 再來一顆 v15.0 · 本機復盤 -->
 <title>再來一顆｜桌球逐分復盤</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -353,7 +353,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 .rallypick .rp:hover{background:var(--pp-bg-card-sub)}
 .rallypick .rp.sel{border-color:var(--pp-accent);background:var(--pp-accent-soft);color:var(--pp-accent-deep)}
 @media(pointer:coarse){.rallypick .rp{height:40px;min-width:40px}}
-</style><link rel="stylesheet" href="studio.css?v=14"></head><body>
+</style><link rel="stylesheet" href="studio.css?v=15"></head><body>
 
 <header class="top"><div class="top-in">
   <h1>再來一顆<span class="sub">桌球逐分復盤</span> <span id="matchTitleTop">未命名比賽</span></h1>
@@ -537,7 +537,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
   <div id="st-error" class="st-note" role="alert" hidden></div>
   <div id="st-check" class="st-stack">
     <details id="voice-box" class="card">
-      <summary>自動計分 · 球路與報分 <span class="st-tag check">試用</span></summary>
+      <summary>自動計分 · 桌球 AI 與報分 <span class="st-tag check">試用</span></summary>
       <div class="st-stack">
         <div class="cap">適用從 0–0 開始、中文短報分的 11 分制單打。現場雜音會影響判讀，結果一律另存草稿。影片與聲音留在瀏覽器。</div>
         <div class="row">
@@ -547,7 +547,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
           <button id="voice-forget" class="btn small" hidden>移除</button>
         </div>
         <div class="row">
-          <label class="f st-flex">判讀方式<select id="voice-engine"><option value="track" disabled>球路追蹤＋影像＋聲音＋規則</option><option value="fusion" disabled>影像＋聲音＋規則</option><option value="audio" selected>聲音＋規則</option></select></label>
+          <label class="f st-flex">判讀方式<select id="voice-engine"><option value="ai" disabled>桌球 AI＋球路＋報分</option><option value="track" disabled>球路追蹤＋影像＋聲音＋規則</option><option value="fusion" disabled>影像＋聲音＋規則</option><option value="audio" selected>聲音＋規則</option></select></label>
         </div>
         <div class="cap" id="voice-tip">匯入新版辨識檔可啟用影像交叉判讀。</div>
         <div class="row">
@@ -559,6 +559,11 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
           <button id="voice-run" class="btn accent">開始辨識</button>
           <button id="voice-stop" class="btn" hidden>取消</button>
         </div>
+        <div class="st-stack st-learn">
+          <div class="row"><label><input id="voice-learn" type="checkbox"> 從人工修正學習</label>
+            <span id="voice-count" class="cap" role="status"></span><button class="btn small" id="voice-clear" hidden>清除學習紀錄</button></div>
+          <div class="cap">開啟後，確認或改判有末拍特徵的 AI 回合，會調整下次分析其他影片的判分權重。最多保留 500 球，僅存於此瀏覽器。關閉即暫停使用。</div>
+        </div>
         <progress id="voice-progress" max="100" value="0" hidden></progress>
         <div class="cap" id="voice-state" role="status"></div>
         <div class="row"><button id="voice-apply" class="btn accent" hidden>建立新草稿</button><button id="voice-return" class="btn small" hidden>回原紀錄</button></div>
@@ -567,6 +572,12 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
     </details>
 
     <div class="st-hero" id="st-head"></div>
+    <div class="st-stack st-smart" id="st-assist" hidden>
+      <div class="st-between">
+        <b id="st-priority"></b><button class="btn small accent" id="st-smart">智慧核對</button>
+      </div>
+      <div class="cap" id="st-reason" aria-live="polite"></div>
+    </div>
     <details id="st-add">
       <summary>依現場報分新增一球／補漏記</summary>
       <div class="st-stack">
@@ -617,7 +628,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </details>
     </div>
     <div class="card st-stack">
-      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="priority">優先核對</option><option value="ball">球路與判分不符</option><option value="fault">疑似失誤</option><option value="serve">發球側不符</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
+      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="smart">智慧核對順序</option><option value="priority">優先核對</option><option value="ball">球路與判分不符</option><option value="fault">疑似失誤</option><option value="serve">發球側不符</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
       <div class="cap">＊ 包含暫估及相鄰得分不確定的回合。選一列可直接重聽。</div>
       <div class="st-list" id="st-points"></div>
       <div class="row"><button class="btn small" id="st-csv">下載核對表 CSV</button><button class="btn small" id="st-annot">回到標註</button></div>
@@ -875,13 +886,14 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 
 <dialog id="st-dialog"><div class="st-stack"><h2>本機製作 MP4</h2><progress id="st-progress" max="1" value="0"></progress><div id="st-percent" class="cap"></div><button class="btn" id="st-cancel">取消輸出</button></div></dialog>
 <script src="vendor/mediabunny-1.66.8.min.js"></script>
-<script src="review.js?v=14"></script>
+<script src="review.js?v=15"></script>
 <script src="mp4.js"></script>
-<script src="voice/vision.js?v=14"></script>
-<script src="voice/ball.js?v=14"></script>
-<script src="voice/score.js?v=14"></script>
-<script src="voice/panel.js?v=14"></script>
-<script src="studio.js?v=14"></script>
+<script src="voice/vision.js?v=15"></script>
+<script src="voice/ball.js?v=15"></script>
+<script src="voice/point-ai.js?v=15"></script>
+<script src="voice/score.js?v=15"></script>
+<script src="voice/panel.js?v=15"></script>
+<script src="studio.js?v=15"></script>
 <script>
 (() => {
 'use strict';

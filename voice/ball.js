@@ -2,7 +2,20 @@
 const TableBall=(()=>{
   const W=960,H=360,top=128;
   const offsets=[-7,7,-W*7,W*7,-5*W-5,-5*W+5,5*W-5,5*W+5];
-  function detect(prev,now,next){
+  // Candidate-centred image patch, background and inter-frame change.
+  function patch(prev,now,next,p){
+    const x=new Uint8Array(147);
+    let j=0;
+    for(let dy=-6;dy<=6;dy+=2){
+      for(let dx=-6;dx<=6;dx+=2){
+        const i=(p.y-top+dy)*W+p.x+dx;
+        x[j]=now[i];x[j+49]=(prev[i]+next[i])>>1;
+        x[j+98]=Math.abs(prev[i]-next[i]);j++;
+      }
+    }
+    return x;
+  }
+  function detect(prev,now,next,model){
     const spots=[];
     for(let y=9;y<H-9;y+=2){
       for(let x=40,i=y*W+x;x<W-40;x+=2,i+=2){
@@ -23,11 +36,12 @@ const TableBall=(()=>{
     const result=[];
     for(const p of spots){
       if(!result.some(b=>Math.abs(p.x-b.x)<11&&Math.abs(p.y-b.y)<9))result.push(p);
-      if(result.length>=10)break;
+      if(result.length>=(model?14:10))break;
     }
+    if(model)for(const p of result)model(p,patch(prev,now,next,p));
     return result;
   }
-  function sampler(){
+  function sampler(model){
     const canvas=document.createElement('canvas');
     canvas.width=W;canvas.height=H;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -52,7 +66,7 @@ const TableBall=(()=>{
         }
         edges.push([sample.timestamp,line]);
       }
-      if(count>=2)frames.push([+time.toFixed(4),detect(buffers[(count+1)%3],buffers[(count+2)%3],gray)]);
+      if(count>=2)frames.push([+time.toFixed(4),detect(buffers[(count+1)%3],buffers[(count+2)%3],gray,model)]);
       count++;time=sample.timestamp;
     }};
   }

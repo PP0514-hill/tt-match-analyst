@@ -19,18 +19,47 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       };
     });
   }
+  const aiBytes=TableVision.profileBytes+4*(PointAI.count+PointAI.size);
+  const key='tt.flight.v1';
+  let samples=[];
+  function counts(){
+    ui('count').textContent='本機 '+samples.length+' 球';
+    ui('clear').hidden=!samples.length;
+  }
+  function save(next){
+    samples=next;counts();
+    try{localStorage.setItem(key,JSON.stringify({enabled:ui('learn').checked,samples}));}
+    catch{ui('count').textContent+=' · 儲存失敗，僅本頁有效';}
+  }
+  try{
+    const saved=JSON.parse(localStorage.getItem(key));
+    samples=PointAI.clean(saved?.samples);
+    ui('learn').checked=saved?.enabled===true;
+  }catch{}
+  counts();
+  function learn(p,remove=false){
+    const next=PointAI.update(samples,current().video_fp,p,!remove&&ui('learn').checked);
+    if(next!==samples)save(next);
+  }
+  ui('learn').onchange=()=>{save(samples);reset();say('學習設定已更新，下一次辨識時生效。');};
+  ui('clear').onclick=()=>{
+    if(!confirm('清除這個瀏覽器的全部學習紀錄？已存的逐分資料不變。'))return;
+    reset();save([]);say('已清除學習紀錄，下次辨識使用原始模型。');
+  };
   function updateProfile(){
-    const fusion=profile?.byteLength===TableVision.profileBytes;
-    for(const o of ui('engine').options)o.disabled=!fusion&&o.value!=='audio';
-    ui('engine').value=fusion?'track':'audio';
+    const ai=profile?.byteLength===aiBytes,fusion=ai||profile?.byteLength===TableVision.profileBytes;
+    for(const o of ui('engine').options)o.disabled=o.value==='ai'?!ai:!fusion&&o.value!=='audio';
+    ui('engine').value=ai?'ai':fusion?'track':'audio';
     updateTip();
-    ui('profile').textContent=profile?(fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
+    ui('profile').textContent=profile?(ai?'已載入桌球 AI 辨識檔':fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
     ui('forget').hidden=!profile;
     ui('pick').textContent=profile?'更換辨識檔':'匯入辨識檔';
   }
   function updateTip(){
-    ui('tip').textContent=ui('engine').value==='track'?
-      '白球、藍桌、橫拍，近端在左、遠端在右。建議固定鏡位 30 fps。球路追蹤較耗時，未看清時沿用影像與報分。':
+    ui('tip').textContent=ui('engine').value==='ai'?
+      '固定橫拍、白球藍桌、近左遠右。AI 以相鄰影格辨認白球，再依最後一拍、發球與報分判分。':
+      ui('engine').value==='track'?
+      '匯入 v15 辨識檔可啟用桌球 AI。白球、藍桌、橫拍，近端在左、遠端在右。建議固定鏡位 30 fps。球路追蹤較耗時，未看清時沿用影像與報分。':
       ui('engine').value==='fusion'?
       '適用固定鏡位、兩人分居畫面左右的比賽。以發球動作、輪發與換邊核對報分，無法確認每一球落點。':
       ui('engine').options[0].disabled?'匯入新版辨識檔可啟用影像交叉判讀。':'只使用音軌與計分規則，適用不同拍攝角度。';
@@ -41,7 +70,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     const file=e.target.files[0];e.target.value='';
     if(!file)return;
     try {
-      if(![TableVision.audioBytes,TableVision.profileBytes].includes(file.size))throw Error('請選擇相容的 .ttvoice 辨識檔。');
+      if(![TableVision.audioBytes,TableVision.profileBytes,aiBytes].includes(file.size))throw Error('請選擇相容的 .ttvoice 辨識檔。');
       const bytes=await file.arrayBuffer();
       if(new TextDecoder().decode(bytes.slice(0,8))!=='TTSCORE1' ||
           !new Float32Array(bytes,8).every(x=>Number.isFinite(x)&&Math.abs(x)<1000))
@@ -55,7 +84,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     catch{say('瀏覽器無法移除儲存的辨識檔。');}
   };
   function running(on){
-    for(const id of ['pick','forget','run','first','order','mode','engine'])ui(id).disabled=on;
+    for(const id of ['pick','forget','run','first','order','mode','engine','learn','clear'])ui(id).disabled=on;
     ui('stop').hidden=ui('progress').hidden=!on;
   }
   function reset(){
@@ -82,7 +111,8 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       opts.times=m.points.map(({t_start,t_end})=>({t_start,t_end}));
     }
     reset();stop();video.pause();
-    const tracking=ui('engine').value==='track',fusion=tracking||ui('engine').value==='fusion';
+    const ai=ui('engine').value==='ai';
+    const tracking=ai||ui('engine').value==='track',fusion=tracking||ui('engine').value==='fusion';
     const task=job={m,file,controller:new AbortController()};
     const fail=e=>{
       if(job!==task)return;
@@ -94,15 +124,22 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       const audio=await ac.decodeAudioData(await file.arrayBuffer());
       if(job!==task)return;
       if(audio.duration<3)throw Error('音軌太短。');
-      const samples=new Float32Array(audio.length);
+      const pcm=new Float32Array(audio.length);
       for(let ch=0;ch<audio.numberOfChannels;ch++){
         const a=audio.getChannelData(ch);
-        for(let i=0;i<a.length;i++)samples[i]+=a[i]/audio.numberOfChannels;
+        for(let i=0;i<a.length;i++)pcm[i]+=a[i]/audio.numberOfChannels;
       }
       let grid;
       if(fusion){
         say('正在本機讀取影像，偵測發球與回合。');
-        const sampler=tracking?TableBall.sampler():null;
+        let detector;
+        if(ai){
+          const model=new Float32Array(profile,TableVision.profileBytes);
+          detector=PointAI.detector(model.subarray(0,PointAI.count));
+          opts.ai=true;
+          Object.assign(opts,PointAI.adapt(model.subarray(PointAI.count),ui('learn').checked?samples:[],app.videoFp(file)));
+        }
+        const sampler=tracking?TableBall.sampler(detector):null;
         grid=await TableVision.extract(file,task.controller.signal,fraction=>{
           if(job!==task)return;
           ui('progress').value=1+fraction*39;
@@ -112,7 +149,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
         if(sampler)opts.ball={frames:sampler.frames,edges:sampler.edges};
       }
       say('正在載入辨識引擎，首次約需下載 30 MB。');
-      const worker=task.worker=new Worker('voice/recognize.js?v=14');
+      const worker=task.worker=new Worker('voice/recognize.js?v=15');
       worker.onerror=()=>fail(Error('無法啟動本機引擎，請從正式網站用桌面 Chrome 重試。'));
       worker.onmessage=({data})=>{
         if(job!==task)return;
@@ -137,11 +174,11 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
           const conflicts=result.points.filter(p=>p.auto.view?.clear&&p.auto.view.left!==p.auto.view.expectedLeft).length;
           const tracked=result.points.filter(p=>p.auto.ball?.paths?.length).length;
           const ballMsg=tracking?(tracked?'追蹤到 '+tracked+' 球的部分球路。':'無法辨認桌面或白球，已改用影像與報分。'):'';
-          say(ballMsg+(fusion?'交叉判讀完成，發球側不符 '+conflicts+' 球。':'')+'建議計入 '+n+' 球，找到 '+calls+' 個疑似報分，另略過 '+result.skipped.length+' 段。分數可能有誤，請核對後再輸出。');
+          say((opts.ai?'桌球 AI 已採用其他影片的 '+opts.examples+' 筆學習紀錄。':'')+ballMsg+(fusion?'交叉判讀完成，發球側不符 '+conflicts+' 球。':'')+'建議計入 '+n+' 球，找到 '+calls+' 個疑似報分，另略過 '+result.skipped.length+' 段。分數可能有誤，請核對後再輸出。');
           ui('apply').hidden=false;
         }catch(e){fail(e);}
       };
-      worker.postMessage({samples,profile,grid},grid?[samples.buffer,grid.buffer]:[samples.buffer]);
+      worker.postMessage({samples:pcm,profile:profile.slice(0,TableVision.profileBytes),grid},grid?[pcm.buffer,grid.buffer]:[pcm.buffer]);
     }catch(e){fail(e);}
   }
   ui('run').onclick=start;
@@ -153,7 +190,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     const draft={schema:'tt-match/2',id,meta:{...m.meta,first_server:opts.first_server,
       title:(m.meta.title||file.name)+' · 自動草稿',note:opts.ball?'球路、動作與報分試判，待人工核對。':opts.vision?'影像、報分與規則交叉試判，待人工核對。':'音訊試判，待人工核對。'},
       video:file.name,video_fp:app.videoFp(file),points:result.points,
-      voice:{version:opts.ball?3:opts.vision?2:1,engine:opts.ball?'track':opts.vision?'fusion':'audio',order:opts.order,skipped:result.skipped,sourceId:m.id}};
+      voice:{version:opts.ai?4:opts.ball?3:opts.vision?2:1,examples:opts.examples,engine:opts.ai?'ai':opts.ball?'track':opts.vision?'fusion':'audio',order:opts.order,skipped:result.skipped,sourceId:m.id}};
     session={id,opts,raw,original:m};
     reset();switchTo(draft);
     ui('box').open=false;
@@ -167,7 +204,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       ui('first').value=m.meta.first_server==='op'?'op':'me';
       ui('order').value=m.voice?.order==='fixed'?'fixed':'server';
       ui('mode').selectedIndex=0;
-      say(m.voice?'自動草稿可先看「優先核對」，報分不清時請對照原片。':'原有逐分紀錄不會被覆寫。');
+      say(m.voice?'自動草稿可先看「智慧核對」，報分不清時請對照原片。':'原有逐分紀錄不會被覆寫。');
     }
     ui('mode').options[1].disabled=!m.points.length;
     ui('return').hidden=session?.id!==m.id;
@@ -192,7 +229,9 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     const clue=!view?'':!view.clear?'未看清發球側。':
       '影像推測'+side(view.left)+'發球，'+(view.left===view.expectedLeft?'符合試判輪發。':
       '試判輪發為'+side(view.expectedLeft)+'，請檢查前後有無漏球或重發。');
-    ui('clue').textContent=clue+(Array.isArray(ev.heard)?'原音候選 '+ev.heard.join('、')+'（'+(ev.order==='me'?'我方':'對手')+'在前）':'未聽清報分')+
+    const f=ev.flight;
+    const model=f?'末拍模型'+(Math.abs(f.left)<.35?'無明顯傾向':((f.left>0)===f.meLeft?'偏向我方得分':'偏向對手得分'))+'。':'';
+    ui('clue').textContent=model+clue+(Array.isArray(ev.heard)?'原音候選 '+ev.heard.join('、')+'（'+(ev.order==='me'?'我方':'對手')+'在前）':'未聽清報分')+
       '。計分依整段順序推算，請回聽確認。';
     ui('anchor').onclick=()=>{
       if(!session||session.id!==m.id||warn())return;
@@ -219,5 +258,5 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       }catch(e){app.toast(e.message);}
     };
   }
-  return {refresh,point};
+  return {refresh,point,learn};
 }
