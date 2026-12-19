@@ -1,0 +1,425 @@
+function createStudio(app) {
+  'use strict';
+  const {$,esc,video,P,current,source,toast,videoFp}=app;
+  const el=id=>$('st-'+id), put=(id,text)=>el(id).textContent=text;
+  const view=$('pane-studio'), nav=view.querySelectorAll('[data-step]');
+  const {inspect,cuts,filters,validTime}=TTReview;
+  const number=t=>validTime(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'—';
+  const total=(rs,fn)=>rs.filter(fn).length, won=r=>r.winner==='me';
+  const describe=m=>m.meta.title || [m.meta.date,m.meta.opponent||'未命名比賽'].join(' ');
+  const inspectMatch=m=>inspect(m,app.deriveFor(m));
+  const files=new Map();
+  let batch=[], active=null, info, index=0, step='check', playlist=null, aborter;
+  const error=msg=>{put('error',msg);el('error').hidden=!msg;};
+  const bound=m=>[source(),...files.values()].find(f=>f &&
+    (m.video_fp ? videoFp(f)===m.video_fp : m.video && f.name===m.video));
+  const ready=()=>!!source() && bound(current())===source() && P.duration>0 && video.readyState>0;
+  const group=()=>batch.includes(current()) ? batch : [current()];
+  const groupInfo=()=>group().map(inspectMatch);
+  const stem=()=>app.slugify(describe(current())) || '復盤';
+  const nOf=r=>r.game+' 局 · '+r.no+' 分';
+  const after=r=>r.after_me+'–'+r.after_op;
+  const warn=()=>app.busy() && (toast('請先在標註頁完成或取消編輯。'),true);
+
+  // A session keeps file handles only in memory. The app's normal library
+  // remains the source for previously saved edits.
+  function switchTo(m) {
+    stop();video.pause();
+    app.loadMatchObj(m);
+    const file=bound(current());
+    if(file && file!==source()) app.loadVideoFile(file);
+    refresh();
+  }
+  async function importBatch(list) {
+    if(warn())return;
+    const json=list.filter(f=>/\.json$/i.test(f.name));
+    const movies=list.filter(f=>f.type.startsWith('video/') || /\.(mov|mp4|m4v|webm)$/i.test(f.name));
+    try {
+      const ms=[];
+      for(const f of json){
+        const raw=JSON.parse(await f.text());
+        if (!raw?.meta || !Array.isArray(raw.points) ||
+            raw.points.some(p=>!['op','me'].includes(p?.winner))) throw Error(f.name+' 不是有效的逐分 JSON。');
+        if(!raw.id) raw.id='m'+crypto.randomUUID();
+        const m=app.migrateMatch(raw);
+        if(ms.some(x=>x.id===m.id)) throw Error('同一場請只選一份逐分紀錄。');
+        inspectMatch(m);
+        ms.push(m);
+      }
+      if (ms.length>1 && new Set(ms.map(m=>m.meta.me)).size>1) throw Error('同批復盤請選同一名球員的比賽。');
+      if (!movies.length && !ms.length) throw Error('請選逐分 JSON 或原始影片，可同時多選。');
+      if (ms.some(m=>app.libRead()[m.id] || (!app.sample() && current().points.length && m.id===current().id)) &&
+        !confirm('本機已有同場紀錄。載入檔案將以檔案內容取代，確定繼續？')) return;
+      movies.forEach(f=>files.set(videoFp(f),f));
+      if (ms.length){
+        batch=ms;
+        if(ms.length===1 && !ms[0].video_fp && movies.length===1 && !ms[0].video){
+          ms[0].video_fp=videoFp(movies[0]);ms[0].video=movies[0].name;
+        }
+        switchTo(ms[0]);
+      } else if(app.sample() || !current().points.length) {
+        if(movies.length!==1)throw Error('新比賽請選一支影片。多場請一併選取對應的 JSON。');
+        app.loadVideoFile(movies[0]);$('tab-annot').click();return;
+      } else {
+        let f=bound(current());
+        if(!f && movies.length===1 && !current().video_fp && !current().video){
+          f=movies[0];current().video_fp=videoFp(f);current().video=f.name;app.changed();
+        }
+        if(f && f!==source()) app.loadVideoFile(f);
+      }
+      refresh();
+      if(movies.some(f=>!group().some(m=>bound(m)===f)))
+        error('部分影片與紀錄中的原始檔名或大小不符。請選原片，或在「標註」更換影片並確認配對。');
+    } catch(e) {error(e.message);}
+  }
+  el('files').onchange=e=>{
+    const list=Array.from(e.target.files);e.target.value='';
+    if(list.length)importBatch(list);
+  };
+  el('import').onclick=()=>el('files').click();
+  el('match').onchange=()=>{if(warn()){refresh();return;}switchTo(group()[el('match').selectedIndex]);};
+  el('backup').onclick=()=>$('btnExport').click();
+  el('annot').onclick=()=>$('tab-annot').click();
+  el('more').onclick=()=>$('tab-analysis').click();
+  el('print').onclick=()=>window.print();
+  for (const item of nav) item.onclick=()=>choose(item.dataset.step);
+  function choose(next){
+    stop();step=next;error('');
+    for(const item of nav){
+      const on=step===item.dataset.step;
+      item.setAttribute('aria-pressed',String(on));
+      el(item.dataset.step).hidden=!on;
+    }
+    refresh();
+    view.closest('.panel').scrollTop=0;
+  }
+  const canvas=el('bug'),ctx=canvas.getContext('2d');
+  function draw(){
+    const show=!view.hidden && ready() && info && !info.timing && info.rows.length && $('drop').hidden;
+    canvas.hidden=!show;
+    if(!show)return;
+    const w=1280,h=Math.round(w*video.videoHeight/video.videoWidth);
+    if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
+    ctx.clearRect(0,0,w,h);
+    TTReview.paint(ctx,info.names,TTReview.boardAt(info.events,P.time),P.time,w,h);
+  }
+  function refresh(){
+    if(view.hidden)return;
+    const m=current();
+    if(source() && m.video_fp===videoFp(source())) files.set(m.video_fp,source());
+    if(active!==m){
+      stop();active=m;index=0;
+      for(const k of ['at','left','right'])el(k).value='';
+      el('add').open=false;put('feedback','');el('filter').value='all';put('result','');
+      const k=batch.findIndex(x=>x.id===m.id);
+      if(k>=0)batch[k]=m;
+    }
+    info=inspectMatch(m);
+    index=Math.max(0,Math.min(index,info.rows.length-1));
+    const ms=group();
+    el('match').innerHTML=ms.map((x,i)=>'<option '+(x===m?'selected':'')+'>'+esc((ms.length>1?'第 '+(i+1)+' 場 · ':'')+describe(x))+'</option>').join('');
+    el('scope').options[1].disabled=el('mode').options[2].disabled=ms.length===1;
+    if(ms.length===1){
+      el('scope').selectedIndex=0;
+      if(el('mode').selectedIndex===2)el('mode').selectedIndex=1;
+    }
+    put('media',app.sample()?'範例資料 · 載入逐分 JSON 和原始影片，可一次選多場。':
+      ready()?'已配對 · '+source().name+'　｜　本機處理':
+      '可同時選取逐分 JSON 和原片。'+(m.video?'請載入 '+m.video:'新比賽先到「標註」記分。'));
+    error(info.error||info.timing);
+    if(step==='check')renderCheck();
+    if(step==='summary')report();
+    if(step==='movie')plan();
+    draw();
+  }
+
+  function stop(){
+    if(!playlist)return;
+    video.pause();video.playbackRate=playlist.rate;playlist=null;
+  }
+  function play(spans,rate=1){
+    if(!ready()){toast('請先載入對應的原始影片。');return;}
+    if(!spans.length)return;
+    stop();app.stopReplay(true);
+    playlist={spans,idx:0,rate:video.playbackRate};
+    video.playbackRate=rate;
+    playNext();
+  }
+  function playNext(){
+    const q=playlist;
+    const span=q.spans[q.idx];
+    if(!span || span.start>=P.duration){stop();return;}
+    video.currentTime=span.start;draw();
+    video.play().catch(e=>{if(playlist===q){stop();error(e.message);}});
+  }
+  function tick(){
+    if(view.hidden)return;
+    draw();
+    if(playlist && !video.seeking && (video.ended || P.time>=playlist.spans[playlist.idx].end)){
+      playlist.idx++;playNext();
+    }
+  }
+  video.addEventListener('ended',tick);
+  video.addEventListener('seeked',draw);
+  video.addEventListener('loadeddata',draw);
+  el('stop').onclick=el('halt').onclick=()=>{stop();video.pause();};
+  function listen(slow=false){
+    const r=info.rows[index]; if(!r)return;
+    const t=r.ev.at;
+    if(!validTime(t) && !validTime(r.t_end))return error('請先補上時間。');
+    play([validTime(t)?{start:Math.max(0,t-1.4),end:t+2.5}:
+      {start:Math.max(0,r.t_end-.3),end:Math.min(r.t_end+7,info.rows[index+1]?.t_end??Infinity)}],slow?.8:1);
+  }
+  el('listen').onclick=()=>listen();
+  el('slow').onclick=()=>listen(true);
+  el('replay').onclick=()=>{
+    const r=info.rows[index];
+    if(validTime(r?.t_end)) play([{start:Math.max(0,r.begin-1),end:r.t_end+2}]);
+  };
+  function select(i){
+    stop();index=i;error('');renderCheck();
+    const list=el('points'),btn=list.querySelector('[aria-current=true]');
+    if(btn)list.scrollTop+=btn.getBoundingClientRect().top-list.getBoundingClientRect().top-60;
+  }
+  el('next').onclick=()=>{
+    const next=info.rows.find(r=>r.check && r.i>index) || info.rows.find(r=>r.check && r.i!==index);
+    if(!next){toast('沒有其他待核對回合。');return;}
+    el('filter').value='check';select(next.i);if(ready())listen();
+  };
+  const fits=r=>({all:true,check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  el('filter').onchange=()=>select(info.rows.find(fits)?.i??index);
+  el('points').onclick=e=>{
+    const btn=e.target.closest('button');
+    if(btn){select(+btn.dataset.idx);if(ready())listen();}
+  };
+  function renderCheck(){
+    const {d,rows,checks,conflicts,names}=info;
+    const n=rows.length,r=rows[index];
+    put('guide','在回合結束時記下時間，聽到報分後暫停。依 '+names[0]+'、'+names[1]+' 的順序填寫，系統會依比分判斷得分方。');
+    el('head').innerHTML='<div class="st-between"><b>'+esc(names[0])+'　'+d.gm+' – '+d.go+'　'+esc(names[1])+'</b><span class="cap">'+n+' 分</span></div>'+
+      '<div class="st-meter"><i style="width:'+(n?100*(n-checks)/n:0)+'%"></i></div>'+
+      '<div class="cap">'+(n?'<em>報分 '+total(rows,x=>x.status==='報分')+'</em>　暫估 '+total(rows,x=>x.status==='暫估')+'　待核對 '+checks+'（含 '+conflicts+' 筆衝突）':'到「標註」記錄得分方，或載入逐分 JSON。')+'</div>';
+    el('editor').hidden=!r;
+    el('csv').disabled=!n;
+    const list=el('points'),top=list.scrollTop;
+    list.innerHTML=rows.filter(fits).map(x=>'<button data-idx="'+x.i+'" aria-current="'+(x.i===index)+'"><span>'+nOf(x)+'</span><span class="mono">'+number(x.t_end)+'</span><b>'+after(x)+'</b><small class="st-tag '+(x.check?'check':'')+'">'+x.status+(x.check&&!x.conflict?' *':'')+'</small></button>').join('')||'<div class="cap">沒有符合條件的回合。</div>';
+    list.scrollTop=top;
+    if(!r || !rows.some(fits)){el('editor').hidden=true;return;}
+    put('title','第 '+nOf(r)+'　'+r.score_me+'–'+r.score_op+' → '+after(r));
+    put('status',r.status+(r.check?' · 待核對':''));
+    el('status').classList.toggle('check',r.check);
+    put('detail',names[r.server==='me'?0:1]+' 發球 · '+names[won(r)?0:1]+' 得分　'+number(r.t_end)+' 結束'+
+      (validTime(r.ev.at)?' · '+number(r.ev.at)+' 報分':' · 從回合結尾重聽')+(r.note?'　'+r.note:''));
+    put('order',names[0]+' 在前，'+names[1]+' 在後。'+(r.conflict?'原紀錄為第 '+r.ev.game+' 局 '+r.ev.a+'–'+r.ev.b+'，請先核對較早的分數。':'依聽到的球後比分填寫，系統會核對得分方。'));
+    for(const [k,v] of Object.entries({start:r.t_start,end:r.t_end,call:r.ev.at,a:r.ev.a,b:r.ev.b}))
+      el(k).value=v??'';
+  }
+  el('place').onclick=()=>{
+    if(!ready())return toast('請先載入對應原片。');
+    el('at').value=P.time.toFixed(2);put('feedback','等聽到報分後暫停，輸入雙方分數。');
+  };
+  el('insert').onclick=()=>{
+    if(warn())return;
+    const fail=text=>put('feedback',text);
+    if(!ready() || app.sample())return fail('請先載入原片並設定比賽。');
+    const t=el('at').valueAsNumber,a=el('left').valueAsNumber,b=el('right').valueAsNumber;
+    if(!validTime(t) || t>P.time+.01 || t>P.duration)return fail('先標記回合結束，再播放到報分位置。');
+    const rows=info.rows;
+    if(rows.some(r=>!validTime(r.t_end) || Math.abs(r.t_end-t)<.15))return fail('時間重複或原有回合缺時間，請先核對。');
+    let i=rows.findIndex(r=>r.t_end>t);if(i<0)i=rows.length;
+    if(rows[i] && P.time>=rows[i].t_end)return fail('目前報分位置已超過下一分。請先移回報分時刻。');
+    const prev=app.deriveFor({...current(),points:current().points.slice(0,i)});
+    if(prev.matchOver)return fail('此時比賽已結束，請檢查賽制或前面的比分。');
+    if(![a,b].every(Number.isSafeInteger) || a<prev.a || b<prev.b || a+b!==prev.a+prev.b+1)
+      return fail('前一刻是第 '+prev.game+' 局 '+prev.a+'–'+prev.b+'，本球只能增加一分。');
+    if(i<rows.length && !confirm('在第 '+(i+1)+' 分之前插入一球並重算後續比分？'))return;
+    stop();video.pause();
+    current().points.splice(i,0,{winner:a>prev.a?'me':'op',t_end:t,end_type:null,reason:null,rally:null,note:'',
+      review:{kind:'call',at:+P.time.toFixed(2),a,b,game:prev.game}});
+    index=i;el('filter').value='all';app.changed();
+    for(const k of ['at','left','right'])el(k).value='';
+    put('feedback','已記錄第 '+prev.game+' 局 '+a+'–'+b+'。');
+  };
+
+  function beforeFlip(p){
+    if(p.ai){p.review??=TTReview.evidence(p);delete p.ai;}
+    p.unsure=true;
+  }
+  function changeWinner(p,w){
+    if(p.winner===w)return;
+    p.winner=w;p.end_type=null;p.reason=null;delete p.by;
+  }
+  function edit(kind){
+    if(warn())return;
+    const r=info.rows[index],p=current().points[index];
+    if(!r || !p)return;
+    let a=r.after_me,b=r.after_op,w=r.winner;
+    const read=k=>el(k).value===''?null:el(k).valueAsNumber;
+    if(kind==='time'){
+      const start=read('start'),end=read('end'),at=read('call');
+      if(!validTime(end) || end<=(info.rows[index-1]?.t_end??-1) || end>=(info.rows[index+1]?.t_end??Infinity) ||
+        (start!=null && (!validTime(start)||start>=end)) || (at!=null && (!validTime(at)||at<end)) ||
+        (ready() && Math.max(end,at??0)>P.duration))return error('請檢查開始、結束、報分時間及相鄰回合的順序。');
+      p.t_start=start;p.t_end=end;p.review={...r.ev,at};
+    }else{
+      if(kind==='call'){
+        a=read('a');b=read('b');
+        if(![a,b].every(Number.isSafeInteger) || a<r.score_me || b<r.score_op || a+b!==r.no)
+          return error('這一分只能由一方加 1。請檢查報分先後，或回頭找漏記的球。');
+        w=a>r.score_me?'me':'op';
+      }
+      if(kind==='flip'){
+        w=won(r)?'op':'me';a=r.score_me+(w==='me');b=r.score_op+(w==='op');kind='confirmed';
+      }
+      if((w!==p.winner || r.conflict) && !confirm('將第 '+nOf(r)+' 記為 '+a+'–'+b+' 並重算後續比分，確定套用？'))return;
+      changeWinner(p,w);
+      p.review={kind,at:r.ev.at,game:r.game,a,b};
+      if(kind==='estimate')p.unsure=true;else delete p.unsure;
+    }
+    delete p.ai;stop();put('result','');app.changed();
+    if(!fits(info.rows[index]))select(info.rows.find(fits)?.i??index);
+    if(!info.error && info.conflicts)error('有 '+info.conflicts+' 筆比分衝突，請從第一筆開始核對。');
+    else toast('已更新逐分紀錄、分析和影片預覽。');
+  }
+  for(const [id,k] of Object.entries({time:'time',use:'call',confirm:'confirmed',flip:'flip',estimate:'estimate'}))el(id).onclick=()=>edit(k);
+  el('mark').onclick=()=>{if(ready())el('call').value=P.time.toFixed(2);else toast('請先載入原片。');};
+  el('csv').onclick=()=>{
+    const rows=[['局','局內第幾分','回合結束秒數','得分方',...info.names,'依據','報分秒數','待核對','備註']];
+    for(const r of info.rows)rows.push([r.game,r.no,r.t_end,info.names[won(r)?0:1],r.after_me,r.after_op,r.status,r.ev.at,r.check?'是':'否',r.note]);
+    const quote=x=>'"'+String(x??'').replace(/^\s*[=+\-@]/,"'$&").replaceAll('"','""')+'"';
+    app.saveBlob(stem()+'-核對表.csv','\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n'),'text/csv');
+  };
+
+  // Compute summaries and montage cuts from identical rows, including edits.
+  el('scope').onchange=report;
+  el('cut').onclick=()=>{el('mode').selectedIndex=el('scope').selectedIndex?2:1;choose('movie');};
+  function report(){
+    const ds=el('scope').selectedIndex?groupInfo():[info];
+    const rs=ds.flatMap(x=>x.rows);
+    const box=el('report');
+    if(!rs.length){box.textContent='請先載入逐分資料。';return;}
+    if(new Set(ds.map(x=>x.names[0])).size!==1){box.textContent='跨場統計請選同一名球員或同一組搭檔。';return;}
+    const n=total(rs,won);
+    const rate=xs=>xs.length?(100*total(xs,won)/xs.length).toFixed(1)+'%':'—';
+    const metric=(label,xs)=>'<section><h3>'+label+'</h3><b>'+rate(xs)+'</b><small>'+total(xs,won)+' / '+xs.length+'</small></section>';
+    const complete=ds.filter(x=>x.d.matchOver&&!x.error&&!x.conflicts);
+    const wins=total(complete,x=>x.d.gm>x.d.go);
+    const openings=rs.filter(r=>r.game===1 && r.no<=4);
+    const other=rs.filter(r=>r.game>1 && r.no<=4);
+    const serve=rs.filter(r=>r.server==='me'),receive=rs.filter(r=>r.server==='op');
+    const losses=rs.filter(r=>!won(r)).sort((a,b)=>b.run-a.run);
+    const opp=new Set(ds.map(x=>x.names[1]));
+    const estimates=total(rs,x=>x.status==='暫估');
+    const critical=rs.filter(r=>r.critical);
+    box.innerHTML='<h3>再來一顆　／　賽後復盤'+(app.sample()?'　·　範例':'')+'</h3>'+
+      '<h2>'+esc(ds[0].names[0])+'　vs　'+esc(opp.size===1?ds[0].names[1]:opp.size+' 組對手')+'</h2>'+
+      '<div class="st-hero"><b>'+wins+' 勝 '+(complete.length-wins)+' 敗　·　總得分 '+n+' – '+(rs.length-n)+'</b>'+
+      '<div class="cap">'+ds.length+' 場　'+rs.length+' 分　'+(ds.length-complete.length)+' 場未完賽或需檢查　'+estimates+' 分暫估　'+total(rs,r=>r.conflict)+' 筆衝突</div></div>'+
+      '<div class="st-kpis">'+metric('發球得分',serve)+metric('接發得分',receive)+metric('關鍵分',critical)+metric('首局前四分',openings)+'</div>'+
+      ds.map(x=>'<div><div class="st-between"><strong>'+esc(describe(x.m))+'</strong><b>'+x.d.gm+'–'+x.d.go+'</b></div><div class="st-games">'+
+        x.d.games.map(g=>'<span class="'+(g.winner==='me'?'win':'')+'">'+g.me+'–'+g.op+'</span>').join('')+
+        (x.d.a+x.d.b?'<span>進行中 '+x.d.a+'–'+x.d.b+'</span>':'')+'</div></div>').join('')+
+      '<h3>值得回看的回合</h3>'+
+      (openings.length?'<p>首局前四分拿下 '+total(openings,won)+' / '+openings.length+' 分。'+(other.length?'其他局開局得分率為 '+rate(other)+'。':'')+'</p>':'')+
+      (losses[0]?.run>=3?'<p>最長連失 '+losses[0].run+' 分。可從精華選單回看連失分，檢查第一拍和回球選擇。</p>':'')+
+      (critical.length?'<p>關鍵分失掉 '+(critical.length-total(critical,won))+' 分，其中接發失分 '+total(critical,r=>!won(r)&&r.server==='op')+' 分。</p>':'')+
+      '<div class="cap">發球依首發與輪次推算。11 分制關鍵分指球前任一方達 10 分或雙方達 9 分。統計含暫估；技術原因請搭配畫面判斷。</div>';
+  }
+  for(const [key,[label]] of Object.entries(filters))el('key').add(new Option(label,key));
+  function jobs(){
+    const mode=el('mode').selectedIndex;
+    const pad=id=>Math.min(15,Math.max(0,Number(el(id).value)||0));
+    return (mode===2?groupInfo():[info]).map(x=>({
+      info:x,file:bound(x.m),label:mode===2?'第 '+(group().indexOf(x.m)+1)+' 場':'',spans:mode?cuts(x,el('key').value,pad('pre'),pad('post')):null
+    })).filter(j=>!j.spans || j.spans.length);
+  }
+  function plan(){
+    const mode=el('mode').selectedIndex;
+    el('key').hidden=el('padding').hidden=!mode;
+    const js=jobs(),key=el('key').value;
+    const list=js.flatMap(j=>j.spans||[]);
+    const count=js.reduce((n,j)=>n+total(j.info.rows,mode?filters[key][1]:()=>true),0);
+    const checks=js.reduce((n,j)=>n+j.info.checks,0);
+    const missing=js.filter(j=>!j.file);
+    const problem=app.sample()?'請載入真實逐分紀錄與原片。':!count?'尚無符合條件的回合。':
+      js.map(j=>j.info.error || j.info.timing || (j.info.conflicts?'有比分衝突，請核對後再輸出。':'')).find(Boolean) ||
+      (missing.length?'請載入原片 '+missing.map(j=>j.info.m.video||describe(j.info.m)).join('、'):'');
+    el('write').disabled=!!problem;
+    el('preview').disabled=!!problem || !ready() || mode===2;
+    el('preview').hidden=el('halt').hidden=mode===2;
+    el('problem').hidden=!problem;
+    put('problem',problem);
+    const length=mode?list.reduce((n,c)=>n+c.end-c.start,0):ready()?P.duration:null;
+    el('plan').innerHTML='<b>'+esc(mode?filters[key][0]:'全場計分影片')+'　'+(length?number(length):'')+'</b>'+
+      '<span class="cap">'+js.length+' 場 · '+count+' 球'+(mode?' · 合併重疊後 '+list.length+' 段':'')+'　｜　相關場次共 '+checks+' 分待核對</span>';
+    el('clips').hidden=!mode || !js.length;
+    el('clips').innerHTML=js.map(j=>'<div><h3>'+esc(describe(j.info.m))+'</h3><div class="row">'+(j.spans||[]).map((c,i)=>
+      '<button class="btn small" data-clip="'+i+'" '+(j.info.m===current() && ready()?'':'disabled')+'>'+number(c.start)+' – '+number(c.end)+'</button>').join('')+'</div></div>').join('')+
+      (mode===2?'<div class="cap">選上方場次即可試播該場片段。輸出會依序串接同批精華。</div>':'');
+  }
+  el('clips').onclick=e=>{
+    const b=e.target.closest('button');if(!b)return;
+    const j=jobs().find(x=>x.info.m===current());
+    if(j)play([j.spans[+b.dataset.clip]]);
+  };
+  for (const id of ['mode','key','pre','post'])el(id).oninput=()=>{stop();put('result','');plan();};
+  el('preview').onclick=()=>play(jobs()[0].spans||[{start:0,end:P.duration}]);
+  el('cancel').onclick=()=>aborter?.abort();
+  el('dialog').oncancel=e=>{e.preventDefault();aborter?.abort();};
+  el('write').onclick=async()=>{
+    if(aborter || warn())return;
+    plan();if(el('write').disabled)return;
+    const js=jobs(),mode=el('mode').selectedIndex;
+    const name=(mode===2?'跨場':stem())+'-'+(mode?filters[el('key').value][0]:'計分版')+'.mp4';
+    if(js.some(j=>j.info.checks) && !confirm('仍有待核對的回合。保留報分、暫估等標記繼續輸出？'))return;
+    if(!window.Mediabunny || !window.VideoEncoder)return error('請用桌面 Chrome 開啟完整程式。');
+    stop();video.pause();aborter=new AbortController();
+    const progress=x=>{el('progress').value=x;put('percent',name+' · '+Math.floor(100*x)+'%');};
+    let writable;
+    try{
+      error('');put('result','');
+      if(window.showSaveFilePicker && location.protocol!=='file:'){
+        const file=await window.showSaveFilePicker({suggestedName:name,types:[{description:'MP4',accept:{'video/mp4':['.mp4']}}]});
+        if(js.some(j=>j.file.name===file.name))throw Error('請另存新檔，以免覆蓋原片。');
+        writable=await file.createWritable();
+      }
+      progress(0);el('dialog').showModal();
+      // Commit the destination only after the muxer has finalized successfully.
+      const target=writable ? new Mediabunny.StreamTarget(new WritableStream({write:c=>writable.write(c)}),{chunked:true})
+        :new Mediabunny.BufferTarget();
+      await writeMatchVideo(js,target,aborter.signal,progress);
+      aborter.signal.throwIfAborted();
+      if(writable)await writable.close();
+      else {
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(new Blob([target.buffer],{type:'video/mp4'}));
+        link.download=name;link.click();
+        const url=link.href;setTimeout(()=>URL.revokeObjectURL(url),120000);
+      }
+      put('result','已輸出 '+name);
+    }catch(e){
+      if(writable)await writable.abort().catch(()=>{});
+      if(e.name==='AbortError')put('result','已取消輸出。');
+      else error('輸出失敗，'+e.message);
+    }finally{
+      aborter=null;el('dialog').close();
+    }
+  };
+  return {refresh,tick,beforeFlip,
+    tab(name){
+      if(name==='studio')choose(step);
+      else {stop();canvas.hidden=true;}
+    },
+    start(){
+      // An offline, private copy can preload the user's own reviewed matches.
+      const seed=document.getElementById('local-matches');
+      if(!seed)return;
+      const library=app.libRead();
+      batch=JSON.parse(seed.textContent).map(m=>app.migrateMatch(library[m.id]?.match||m));
+      if(app.sample())switchTo(batch[0]);
+      if(batch.some(m=>m.id===current().id)){
+        $('tab-studio').click();el('scope').selectedIndex=1;choose('summary');
+      }
+    }
+  };
+}

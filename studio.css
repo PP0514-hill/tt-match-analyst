@@ -1,0 +1,66 @@
+body[data-tab=studio] .work{--right-w:clamp(478px,43vw,640px)}
+.panel-tabs .tab{padding-inline:10px;white-space:nowrap}
+#pane-studio{display:grid;gap:13px;overflow-wrap:anywhere}
+#pane-studio>*{min-width:0}
+#pane-studio .row{gap:8px}
+#pane-studio .btn{font-size:14px;padding:8px 11px}
+#pane-studio .small{font-size:13px;padding:5px 9px}
+#pane-studio select{width:auto;min-width:0;max-width:100%;font-size:14px}
+#pane-studio input[type=number]{width:72px;padding:5px;border:1px solid var(--pp-line-strong);border-radius:6px}
+#pane-studio .st-flex{flex:1;min-width:0}
+.st-nav{display:flex;gap:2px;padding:4px;background:#dedbd4;border-radius:10px}
+.st-nav button{flex:1;border:0;border-radius:7px;background:none;padding:8px 2px;font-size:14px;cursor:pointer;color:#615f5a}
+.st-nav button[aria-pressed=true]{background:white;color:var(--pp-accent-deep);box-shadow:0 1px 3px #0001;font-weight:500}
+.st-hero{background:#163443;color:white;border-radius:12px;padding:16px 20px;display:grid;gap:8px}
+.st-hero .cap{color:#b9d4da}
+.st-hero b{font-size:23px;font-weight:500;line-height:1.3}
+.st-hero em{color:#a1e4bf;font-style:normal}
+.st-between{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.st-meter{height:5px;background:#41606c;border-radius:8px;overflow:hidden}
+.st-meter i{display:block;height:100%;background:#a1e4bf}
+.st-stack{display:grid;gap:12px;min-width:0}
+.st-stack>*{min-width:0}
+.st-list{display:grid;gap:3px;max-height:290px;overflow:auto}
+.st-list button{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:4px;align-items:center;text-align:left;cursor:pointer;border:0;background:white;font-size:13px;padding:9px;border-radius:6px}
+.st-list small{font-size:12px;min-width:55px;text-align:center}
+.st-list button:hover{background:var(--pp-bg-card-sub)}
+.st-list button[aria-current=true]{background:var(--pp-accent-soft);color:var(--pp-accent-deep)}
+.st-tag{background:#e3eee8;color:#27593d;padding:2px 7px;border-radius:5px;font-size:13px}
+.st-tag.check{color:#88411f;background:#ffead4}
+.st-note{border-left:3px solid #c2863e;background:#fff6e6;padding:8px 12px;color:#7d491b;font-size:13px}
+.st-kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.st-kpis section{padding:10px 14px;background:#f4f3ef;border-radius:8px}
+.st-kpis b{font:500 23px var(--pp-font-mono);color:#163443}
+.st-kpis small{margin-left:7px}
+.st-games{display:flex;gap:6px;flex-wrap:wrap}
+.st-games span{padding:3px 9px;border-radius:6px;background:#f2e3de;font-size:14px}
+.st-games .win{background:#e1eee5;color:#265840}
+#st-report p{margin:0;font-size:14px}
+#st-progress{width:100%;accent-color:#286554}
+#st-bug{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;object-fit:contain}
+#st-dialog{border:0;width:min(430px,90vw);padding:24px;border-radius:16px;color:var(--pp-ink)}
+#st-dialog::backdrop{background:#1119}
+#st-error{white-space:pre-line}
+@media(max-width:600px){
+ .panel-tabs .tab{font-size:14px;padding-inline:3px}
+ #pane-studio .btn{font-size:13px}
+ .st-hero{padding:14px}
+ .st-kpis b{font-size:19px}
+ .st-list button{font-size:12px}
+}
+@media print{
+ @page{size:A4;margin:16mm}
+ body[data-tab=studio],body[data-tab=studio] :is(.work,.panel,.panel-body,#pane-studio){background:white!important;height:auto!important;display:block!important;overflow:visible!important;padding:0!important}
+ body[data-tab=studio] :is(.top,.player,.panel-tabs,.toast,#pane-studio>:not(#st-summary),#st-summary>:not(#st-report)){display:none!important}
+ #st-report{border:0;print-color-adjust:exact}
+ #st-report>*{break-inside:avoid}
+}
+body[data-tab=studio] .stage:has(#st-bug:not([hidden])) #scoreBug{display:none}
+#pane-studio .card{background:white;border:1px solid var(--pp-line);border-radius:12px;padding:17px}
+#pane-studio summary{cursor:pointer}
+body[data-tab=studio] #btnUndo{display:none}
+#btnHelp{white-space:nowrap}
+#st-add{padding:10px 13px;border:1px solid var(--pp-line);border-radius:9px;background:#f8f7f4;font-size:14px}
+#st-add[open] summary{margin-bottom:8px}
+@media(max-width:600px){#pane-studio .card{padding:12px}.st-list button{grid-template-columns:1.3fr .9fr .8fr auto}}
+@media print{#pane-studio .card{border:none;padding:0}}
