@@ -1,6 +1,14 @@
-# 再來一顆｜桌球逐分復盤 v11.0
+# 再來一顆｜桌球逐分復盤 v12.0
 
 [原站](https://pp0514-hill.github.io/tt-match-analyst/) · 靜態網頁，所有計分、核對和轉檔在本機完成。不需要 API 金鑰。
+
+## 自動報分與計分（試用）
+
+- 請從正式網站以桌面 Chrome 開啟。首次按「自動計分 → 匯入辨識檔」，選取一份本機校準的 .ttvoice 數值檔。會記在此瀏覽器的 IndexedDB，可按「移除」清除。程式碼不含私人校準檔、聲音或任何比賽紀錄。
+- 選擇一支從第一局 0–0 開始的原片，確認 11 分制單打、局制、首發與報分順序。預設採下一球發球方在前。按「開始辨識」，首次會下載約 30 MB 的共用引擎。若已有逐分資料，可選「沿用目前回合時間」重新試判。該模式只讀回合起訖時間和比賽設定。
+- 系統用音訊找回合、從候選報分辨識兩個中文數字，再依每球加一分、輪發及換局推算得分方。「建立新草稿」另存結果。請先查看「優先核對」、回放略過的片段，並按需要補分或刪除重發。推算結果可能連續錯位，尤其在漏球、背景談話、局末或延長賽。沒有報分、方言、雙打及從局中開始的影片不適用。
+- 在本次辨識產生的草稿，可在一球上輸入正確球後比分，按「用上方比分回推」。這會以現有回合數重算，保留其他人工確認的比分。此功能的聲學資料只留在當次分頁，重整或另開辨識後，舊草稿仍可按一般方式核對。若時間或球數不符請先補漏或刪除多記的球。
+- 「試判」是原音候選符合推算的分數，「暫估」含報分不足或重建的分數。兩者都需人工核對。模型只辨識簡短中文報分，分數上限 10；延長局靠規則推算。各場與不同錄音設備結果可能差異很大。
 
 ## 開始復盤
 
@@ -15,7 +23,12 @@
 ## 支援範圍
 
 - 桌面版 Chrome，建議用 H.264／AAC 的 MP4。輸出 H.264 MP4，長邊最多 1920 px，沿用第一條 AAC 音軌。無音軌可輸出無聲影片。跨場請使用相同音軌格式。線上版如支援可直接另存到磁碟，離線版會暫存在記憶體再下載，長片請預留空間。
-- 由人重聽並輸入比分，系統比對、推算及標出衝突。擊球聲偵測只協助分段。此版本沒有整場語音辨識。報告依統計規則產生。
-- 沿用 tt-match/2 的 points 和原站 derive()。每一分可帶 review 物件，kind 為 call、estimate、confirmed 或 manual，game、a、b 為當時記下的局次與比分，at 為報分的影片秒數。舊版現場報分文字也可讀取。
-- 執行 `node --test tests/review.test.cjs` 可驗證比分、換局、衝突與剪輯範圍。部署時請保留同目錄內的 JavaScript、CSS 及 vendor 檔案。
+- 由人重聽並輸入比分，系統比對、推算及標出衝突。擊球聲偵測只協助分段。自動計分使用獨立的本機語音辨識引擎。報告依統計規則產生。
+- 沿用 tt-match/2 的 points 和原站 derive()。每一分可帶 review 物件，kind 為 call、estimate、automatic、confirmed 或 manual，game、a、b 為當時記下的局次與比分，at 為報分的影片秒數。舊版現場報分文字也可讀取。
+- 執行 `node --test tests/*.cjs` 可驗證比分、換局、衝突與剪輯範圍。部署時請保留同目錄內的 JavaScript、CSS 及 vendor、voice 資料夾。
 - 內附 [Mediabunny 1.66.8 原始碼來源](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz) 的未修改瀏覽器套件。授權見 [MPL 2.0](vendor/MPL-2.0.txt)。
+
+## 語音元件
+
+- voice/zh.onnx 為 [k2-fsa 中文 Zipformer CTC small int8](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16) 的修改版，截取第 0、2、4 層輸出並移除後段，沿用 [Apache 2.0](voice/apache.txt)。voice/pair.onnx 和 voice/digits.onnx 是無個人參數的卷積運算圖。
+- [ONNX Runtime Web 1.22.0](https://www.npmjs.com/package/onnxruntime-web/v/1.22.0) 的 WASM 引擎隨站提供，見 [MIT 授權](voice/ort-license.txt)。

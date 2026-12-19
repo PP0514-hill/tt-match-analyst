@@ -1,0 +1,151 @@
+// Audio-only scoring. Inputs are 50 Hz acoustic features, match rules and,
+// optionally, rally boundaries. No winner, score, or call time is read.
+const TableVoice=(()=>{
+  const hz=50,cols=37, sigmoid=x=>1/(1+Math.exp(-x));
+  const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+  const argmax=xs=>xs.indexOf(Math.max(...xs));
+  const digits=Array.from({length:11},(_,i)=>i);
+  function rallies(raw){
+    const size=raw.length/cols;
+    const sums=new Float64Array(size+1);
+    for(let i=0;i<size;i++)sums[i+1]=sums[i]+sigmoid((raw[i*cols+23]+raw[i*cols+36])/2);
+    const a=Array.from({length:size},(_,i)=>(sums[Math.min(i+24,size)]-sums[Math.max(0,i-24)])/48);
+    const order=[];
+    for(let i=1;i<size-1;i++)if(a[i]>.24 && a[i]>=a[i-1] && a[i]>a[i+1])order.push(i);
+    order.sort((i,j)=>a[j]-a[i]);
+    const spans=[];
+    for(const i of order){
+      if(spans.some(p=>Math.abs(i-p.peak)<215 || i>=p.l-30 && i<=p.r+30))continue;
+      let l=i,r=i;
+      const gate=Math.min(.42,a[i]*.69);
+      while(l>0 && a[l]>gate)l--;
+      while(r<size-1 && a[r]>gate)r++;
+      if(spans.some(p=>p.r>=l && r>=p.l))continue;
+      spans.push({peak:i,l,r,strength:a[i],t_start:Math.max(0,(l-9)/hz),t_end:Math.max((l+6)/hz,(r-9)/hz)});
+    }
+    return spans.sort((a,b)=>a.peak-b.peak);
+  }
+  function hear(raw,end,next){
+    const lo=Math.max(0,Math.round(end*hz)-8),hi=Math.min(raw.length/cols,Math.round(Math.min(end+11,next+.3)*hz));
+    let at=lo,best=-Infinity;
+    for(let i=lo;i<hi;i++){
+      const v=raw[i*cols+22]-.22*Math.abs((i-lo)/hz-3.7);
+      if(v>best){best=v;at=i;}
+    }
+    const p=Array(22).fill(0);
+    let mass=0;
+    for(let i=Math.max(lo,at-39);i<Math.min(hi,at+40);i++){
+      const w=Math.exp(1.45*raw[i*cols+22]);mass+=w;
+      for(let j=0;j<22;j++)p[j]+=w*raw[i*cols+j];
+    }
+    for(let j=0;j<22;j++)p[j]/=mass||1;
+    // Supplement the pair logits with short, ordered digit emissions.
+    const q=Array(22).fill(-12);
+    for(let i=Math.max(lo,at-42);i<Math.min(hi,at+42);i++){
+      const ix=i*cols+24;
+      for(let j=0;j<22;j++){
+        const score=raw[ix+j%11]-raw[ix+11]-.16*Math.abs(i-at+(j<11?5:-5));
+        q[j]=Math.max(q[j],score);
+      }
+    }
+    function side(start){
+      const scores=digits.map(i=>.72*p[start+i]+.32*clamp(q[start+i],-9,2));
+      const max=Math.max(...scores);
+      const norm=Math.log(scores.reduce((a,v)=>a+Math.exp(v-max),0)/11);
+      return scores.map(x=>clamp(x-max-norm,-2.4,2.4));
+    }
+    const left=side(0),right=side(11);
+    return {at:at/hz,level:sigmoid(best+.8),left,right,heard:[argmax(left),argmax(right)]};
+  }
+  const logadd=(a,b)=>a===-Infinity?b:b===-Infinity?a:Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)));
+  function decode(raw,opts={}){
+    const given=opts.times;
+    const rs=given ? given.map(({t_start,t_end},i)=>({t_start:t_start??Math.max(0,t_end-5,(given[i-1]?.t_end||0)+.1),t_end,strength:1})) : rallies(raw);
+    if(!rs.length)return {points:[],skipped:[],candidates:0};
+    if(rs.some((r,i)=>!Number.isFinite(r.t_end)||r.t_end<=0||r.t_end>(raw.length/cols/hz)+.25||i && r.t_end<=rs[i-1].t_end))
+      throw Error('回合時間不完整或超出影片，請改用整片偵測。');
+    for(let i=0;i<rs.length;i++){
+      const r=rs[i],next=rs[i+1];
+      r.audio=hear(raw,r.t_end,next?Math.max(r.t_end+.5,next.t_start):Infinity);
+    }
+    const need=opts.best_of?Math.ceil(opts.best_of/2):Infinity;
+    const initial={a:0,b:0,gm:0,go:0,v:0,alpha:0};
+    let layer=[initial];
+    const levels=[];
+    for(let i=0;i<rs.length;i++){
+      const r=rs[i],audio=r.audio,states=new Map();
+      const gap=(rs[i+1]?.t_start??raw.length/cols/hz)-r.t_end;
+      const next=rs[i+1]?.audio;
+      const last=i===rs.length-1;
+      const strength=given?1:clamp(r.strength,.01,.99);
+      const take=given?0:1.45*Math.log(strength/(1-strength))+.95*audio.level-.05;
+      function add(p,w,a,b,gm,go,cost){
+        const key=((gm*12+go)*100+a)*100+b;
+        let node=states.get(key);
+        if(!node){node={a,b,gm,go,v:-Infinity,alpha:-Infinity,beta:-Infinity,edges:[]};states.set(key,node);}
+        node.edges.push({p,w,cost});
+        node.alpha=logadd(node.alpha,p.alpha+cost);
+        if(p.v+cost>node.v){node.v=p.v+cost;node.from=p;node.w=w;}
+      }
+      for(const p of layer){
+        if(!given)add(p,null,p.a,p.b,p.gm,p.go,0);
+        if(Math.max(p.gm,p.go)>=need)continue;
+        for(const w of ['me','op']){
+          const a=p.a+(w==='me'),b=p.b+(w==='op'),n=a+b;
+          const lock=opts.locks?.[i];
+          if(lock&&(lock.game!==1+p.gm+p.go||lock.a!==a||lock.b!==b))continue;
+          const end=Math.max(a,b)>=11 && Math.abs(a-b)>=2;
+          const opFirst=opts.order==='fixed'?false:!!(((opts.first_server==='op'?1:0)+p.gm+p.go+(n>=20?n-10:Math.floor(n/2)))%2);
+          const x=opFirst?b:a,y=opFirst?a:b;
+          let value=0;
+          if(end){
+            // Players often change ends without calling the final point.
+            value=(.5-audio.level)*1.8+clamp((gap-6)*.15,-.65,.8);
+            if(last)value+=1.6;
+            if(next)value+=next.level*.35*Math.max(next.left[0],next.right[0]);
+          }else{
+            const l=audio.left[x]??-1,r=audio.right[y]??-1;
+            value=audio.level*(l+r+.22);
+          }
+          add(p,w,end?0:a,end?0:b,p.gm+(end&&a>b),p.go+(end&&b>a),take+value);
+        }
+      }
+      layer=Array.from(states.values()).sort((a,b)=>b.v-a.v).slice(0,320);
+      if(!layer.length)throw Error('比分與回合順序不符，請先檢查是否漏記或重複。');
+      levels.push(layer);
+    }
+    let total=-Infinity;
+    for(const node of layer){node.beta=0;total=logadd(total,node.alpha);}
+    let winner=layer[0];
+    const points=[],skipped=[];
+    for(let i=rs.length-1;i>=0;i--){
+      const r=rs[i],p=winner.from,w=winner.w,audio=r.audio;
+      let mass=-Infinity;
+      for(const node of levels[i]){
+        if(node.beta===-Infinity)continue;
+        for(const edge of node.edges){
+          const c=node.beta+edge.cost;
+          edge.p.beta=logadd(edge.p.beta??-Infinity,c);
+          if(edge.w===w)mass=logadd(mass,c+edge.p.alpha);
+        }
+      }
+      const probability=Math.exp(mass-total);
+      const at=audio.level>=.42?Math.max(r.t_end,audio.at):null;
+      if(w){
+        const game=1+p.gm+p.go,a=p.a+(w==='me'),b=p.b+(w==='op'),n=a+b;
+        const swap=opts.order!=='fixed'&&((Number(opts.first_server==='op')+game-1+(n>=20?n-10:Math.floor(n/2)))%2);
+        const [x,y]=swap?[b,a]:[a,b];
+        const direct=at!==null&&audio.heard[0]===x&&audio.heard[1]===y;
+        const strong=direct&&probability>=.8&&audio.level>=.75;
+        points.push({t_start:r.t_start,t_end:r.t_end,winner:w,end_type:null,reason:null,note:'',rally:null,
+          review:{kind:strong?'automatic':'estimate',game,a,b,at},
+          auto:{heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
+          unsure:true});
+      }else skipped.push({t_start:r.t_start,t_end:r.t_end,at});
+      winner=p;
+    }
+    return {points:points.reverse(),skipped:skipped.reverse(),candidates:rs.length};
+  }
+  return {decode,rallies};
+})();
+if(typeof module!=='undefined')module.exports=TableVoice;

@@ -64,3 +64,11 @@ body[data-tab=studio] #btnUndo{display:none}
 #st-add[open] summary{margin-bottom:8px}
 @media(max-width:600px){#pane-studio .card{padding:12px}.st-list button{grid-template-columns:1.3fr .9fr .8fr auto}}
 @media print{#pane-studio .card{border:none;padding:0}}
+
+#voice-box>summary{font-weight:500;color:#163443;display:list-item}
+#voice-box[open]>summary{margin-bottom:12px}
+#voice-box{border-top:3px solid #356575!important}
+#voice-progress{width:100%;accent-color:#356575}
+#voice-other{margin-top:8px;max-height:145px;overflow:auto}
+#voice-state{color:#285268}
+#voice-clue{border-color:#49839a;background:#edf5f8;color:#214b60}

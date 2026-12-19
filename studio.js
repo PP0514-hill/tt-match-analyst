@@ -114,6 +114,7 @@ function createStudio(app) {
       const k=batch.findIndex(x=>x.id===m.id);
       if(k>=0)batch[k]=m;
     }
+    voice.refresh();
     info=inspectMatch(m);
     index=Math.max(0,Math.min(index,info.rows.length-1));
     const ms=group();
@@ -186,7 +187,7 @@ function createStudio(app) {
     if(!next){toast('沒有其他待核對回合。');return;}
     el('filter').value='check';select(next.i);if(ready())listen();
   };
-  const fits=r=>({all:true,check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const fits=r=>({all:true,priority:r.check && (r.conflict||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(info.rows.find(fits)?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -198,20 +199,21 @@ function createStudio(app) {
     put('guide','在回合結束時記下時間，聽到報分後暫停。依 '+names[0]+'、'+names[1]+' 的順序填寫，系統會依比分判斷得分方。');
     el('head').innerHTML='<div class="st-between"><b>'+esc(names[0])+'　'+d.gm+' – '+d.go+'　'+esc(names[1])+'</b><span class="cap">'+n+' 分</span></div>'+
       '<div class="st-meter"><i style="width:'+(n?100*(n-checks)/n:0)+'%"></i></div>'+
-      '<div class="cap">'+(n?'<em>報分 '+total(rows,x=>x.status==='報分')+'</em>　暫估 '+total(rows,x=>x.status==='暫估')+'　待核對 '+checks+'（含 '+conflicts+' 筆衝突）':'到「標註」記錄得分方，或載入逐分 JSON。')+'</div>';
+      '<div class="cap">'+(n?'<em>報分 '+total(rows,x=>x.status==='報分')+'</em>　暫估 '+total(rows,x=>x.status==='暫估')+'　試判 '+total(rows,x=>x.status==='試判')+'　待核對 '+checks+'（含 '+conflicts+' 筆衝突）':'展開上方自動計分，或到「標註」記分。')+'</div>';
     el('editor').hidden=!r;
     el('csv').disabled=!n;
     const list=el('points'),top=list.scrollTop;
     list.innerHTML=rows.filter(fits).map(x=>'<button data-idx="'+x.i+'" aria-current="'+(x.i===index)+'"><span>'+nOf(x)+'</span><span class="mono">'+number(x.t_end)+'</span><b>'+after(x)+'</b><small class="st-tag '+(x.check?'check':'')+'">'+x.status+(x.check&&!x.conflict?' *':'')+'</small></button>').join('')||'<div class="cap">沒有符合條件的回合。</div>';
     list.scrollTop=top;
     if(!r || !rows.some(fits)){el('editor').hidden=true;return;}
+    voice.point(r,index);
     put('title','第 '+nOf(r)+'　'+r.score_me+'–'+r.score_op+' → '+after(r));
     put('status',r.status+(r.check?' · 待核對':''));
     el('status').classList.toggle('check',r.check);
     put('detail',names[r.server==='me'?0:1]+' 發球 · '+names[won(r)?0:1]+' 得分　'+number(r.t_end)+' 結束'+
-      (validTime(r.ev.at)?' · '+number(r.ev.at)+' 報分':' · 從回合結尾重聽')+(r.note?'　'+r.note:''));
+      (validTime(r.ev.at)?' · '+number(r.ev.at)+(r.auto?' 疑似報分':' 報分'):' · 從回合結尾重聽')+(r.note?'　'+r.note:''));
     put('order',names[0]+' 在前，'+names[1]+' 在後。'+(r.conflict?'原紀錄為第 '+r.ev.game+' 局 '+r.ev.a+'–'+r.ev.b+'，請先核對較早的分數。':'依聽到的球後比分填寫，系統會核對得分方。'));
-    for(const [k,v] of Object.entries({start:r.t_start,end:r.t_end,call:r.ev.at,a:r.ev.a,b:r.ev.b}))
+    for(const [k,v] of Object.entries({start:r.t_start,end:r.t_end,call:r.ev.at,a:r.auto&&!r.conflict?r.after_me:r.ev.a,b:r.auto&&!r.conflict?r.after_op:r.ev.b}))
       el(k).value=v??'';
   }
   el('place').onclick=()=>{
@@ -309,12 +311,12 @@ function createStudio(app) {
     const serve=rs.filter(r=>r.server==='me'),receive=rs.filter(r=>r.server==='op');
     const losses=rs.filter(r=>!won(r)).sort((a,b)=>b.run-a.run);
     const opp=new Set(ds.map(x=>x.names[1]));
-    const estimates=total(rs,x=>x.status==='暫估');
+    const estimates=total(rs,x=>x.status==='暫估'||x.status==='試判');
     const critical=rs.filter(r=>r.critical);
     box.innerHTML='<h3>再來一顆　／　賽後復盤'+(app.sample()?'　·　範例':'')+'</h3>'+
       '<h2>'+esc(ds[0].names[0])+'　vs　'+esc(opp.size===1?ds[0].names[1]:opp.size+' 組對手')+'</h2>'+
       '<div class="st-hero"><b>'+wins+' 勝 '+(complete.length-wins)+' 敗　·　總得分 '+n+' – '+(rs.length-n)+'</b>'+
-      '<div class="cap">'+ds.length+' 場　'+rs.length+' 分　'+(ds.length-complete.length)+' 場未完賽或需檢查　'+estimates+' 分暫估　'+total(rs,r=>r.conflict)+' 筆衝突</div></div>'+
+      '<div class="cap">'+ds.length+' 場　'+rs.length+' 分　'+(ds.length-complete.length)+' 場未完賽或需檢查　'+estimates+' 分暫估或試判　'+total(rs,r=>r.conflict)+' 筆衝突</div></div>'+
       '<div class="st-kpis">'+metric('發球得分',serve)+metric('接發得分',receive)+metric('關鍵分',critical)+metric('首局前四分',openings)+'</div>'+
       ds.map(x=>'<div><div class="st-between"><strong>'+esc(describe(x.m))+'</strong><b>'+x.d.gm+'–'+x.d.go+'</b></div><div class="st-games">'+
         x.d.games.map(g=>'<span class="'+(g.winner==='me'?'win':'')+'">'+g.me+'–'+g.op+'</span>').join('')+
@@ -404,6 +406,10 @@ function createStudio(app) {
     }finally{
       aborter=null;el('dialog').close();
     }
+  };
+  const voice=voicePanel({app,ready,play,stop,select,switchTo,warn});
+  $('voice-open').onclick=()=>{
+    $('tab-studio').click();choose('check');$('voice-box').open=true;
   };
   return {refresh,tick,beforeFlip,
     tab(name){

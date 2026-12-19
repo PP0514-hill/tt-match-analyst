@@ -1,7 +1,7 @@
 // Derive presentation data from the app's scoring engine. Never infer a spoken
 // score from the current winner: the two must be able to disagree after edits.
 const TTReview = (() => {
-  const labels = {call:'報分', estimate:'暫估', confirmed:'已確認', manual:'手記', conflict:'衝突'};
+  const labels = {automatic:'試判',call:'報分', estimate:'暫估', confirmed:'已確認', manual:'手記', conflict:'衝突'};
   function evidence(p) {
     if (p.review) return p.review;
     const old = /^第(\d+)局.*比分 (\d+)[–-](\d+)（(報分|暫估|已確認)）/.exec(p.ai || '');

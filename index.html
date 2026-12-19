@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ECEAE5">
-<!-- 再來一顆 v11.0 · 本機復盤 -->
+<!-- 再來一顆 v12.0 · 本機復盤 -->
 <title>再來一顆｜桌球逐分復盤</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -353,7 +353,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 .rallypick .rp:hover{background:var(--pp-bg-card-sub)}
 .rallypick .rp.sel{border-color:var(--pp-accent);background:var(--pp-accent-soft);color:var(--pp-accent-deep)}
 @media(pointer:coarse){.rallypick .rp{height:40px;min-width:40px}}
-</style><link rel="stylesheet" href="studio.css"></head><body>
+</style><link rel="stylesheet" href="studio.css?v=12"></head><body>
 
 <header class="top"><div class="top-in">
   <h1>再來一顆<span class="sub">桌球逐分復盤</span> <span id="matchTitleTop">未命名比賽</span></h1>
@@ -370,7 +370,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <div class="scorebug" id="scoreBug" hidden aria-live="polite"></div>
       <div class="exporting" id="exportOverlay" hidden></div>
       <div class="drop" id="drop">
-        <p>把比賽影片拖進來，或從電腦（含 Google Drive 桌面版同步資料夾）選檔。影片只在瀏覽器裡播放，不會上傳；可按鍵記分，或到「復盤」載入逐分 JSON 和原片。</p>
+        <p>把比賽影片拖進來，或從電腦（含 Google Drive 桌面版同步資料夾）選檔。影片只在瀏覽器裡播放，不會上傳；可按鍵記分，或使用「復盤」的自動報分與計分。</p>
         <div class="row" style="justify-content:center">
           <button class="btn" id="pickVideoBtn" type="button">選擇影片檔</button>
           <input type="file" id="videoFile" accept="video/*" hidden>
@@ -454,7 +454,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
         <span><kbd>P</kbd></span><span>慢速重播這段回合</span>
         <span><kbd>Backspace</kbd></span><span>復原上一分</span>
       </div>
-      <p class="cap" style="margin:0">「復盤」可同時載入逐分 JSON 和原片，重聽報分、修正分數、匯出計分影片與主題精華。完整鍵位在影片下方「快捷鍵一覽」。手機沒鍵盤：每個鍵都有對應按鈕。</p>
+      <p class="cap" style="margin:0">「自動計分」可用聲音找回合、試判 11 分制單打。請核對報分與首發，匯出前確認分數。「復盤」可同時載入逐分 JSON 和原片，重聽報分、修正分數、匯出計分影片與主題精華。完整鍵位在影片下方「快捷鍵一覽」。手機沒鍵盤：每個鍵都有對應按鈕。</p>
     </div>
     <div class="banner" id="libBanner" hidden role="status"></div>
     <div class="setup" id="setupCard" hidden>
@@ -499,7 +499,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </div>
     </div>
     <div class="gamehist" id="gameHist"></div>
-    <div class="row board-tools"><button class="btn small" id="btnSetup" type="button">比賽設定</button><button class="btn small touch-only" id="btnSrv" type="button">切換本局首發球方</button></div>
+    <div class="row board-tools"><button class="btn small" id="voice-open">自動計分</button><button class="btn small" id="btnSetup" type="button">比賽設定</button><button class="btn small touch-only" id="btnSrv" type="button">切換本局首發球方</button></div>
 
     <div class="step">
       <div class="row" style="justify-content:space-between;align-items:baseline"><h3 id="stepLabel">這一分</h3><span class="kbstate" id="kbState">鍵盤</span></div>
@@ -536,6 +536,32 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
   </nav>
   <div id="st-error" class="st-note" role="alert" hidden></div>
   <div id="st-check" class="st-stack">
+    <details id="voice-box" class="card">
+      <summary>自動報分與計分 <span class="st-tag check">試用</span></summary>
+      <div class="st-stack">
+        <div class="cap">適用從 0–0 開始、中文短報分的 11 分制單打。現場雜音會影響判讀，結果一律另存草稿。影片與聲音留在瀏覽器。</div>
+        <div class="row">
+          <button id="voice-pick" class="btn small">匯入辨識檔</button>
+          <input id="voice-file" type="file" accept=".ttvoice" hidden>
+          <span id="voice-profile" class="cap">第一次使用請選取 .ttvoice 檔</span>
+          <button id="voice-forget" class="btn small" hidden>移除</button>
+        </div>
+        <div class="row">
+          <label class="f st-flex">第一局先發球<select id="voice-first"><option value="me">我方</option><option value="op">對手</option></select></label>
+          <label class="f st-flex">報分順序<select id="voice-order"><option value="server">下一球發球者在前</option><option value="fixed">固定我方在前</option></select></label>
+        </div>
+        <div class="row">
+          <select id="voice-mode" class="st-flex" aria-label="回合來源"><option>從整支原片找回合</option><option>沿用目前回合時間，重新判分</option></select>
+          <button id="voice-run" class="btn accent">開始辨識</button>
+          <button id="voice-stop" class="btn" hidden>取消</button>
+        </div>
+        <progress id="voice-progress" max="100" value="0" hidden></progress>
+        <div class="cap" id="voice-state" role="status"></div>
+        <div class="row"><button id="voice-apply" class="btn accent" hidden>建立新草稿</button><button id="voice-return" class="btn small" hidden>回原紀錄</button></div>
+        <details id="voice-skipped" hidden><summary>回放未計分的候選片段</summary><div class="row" id="voice-other"></div></details>
+      </div>
+    </details>
+
     <div class="st-hero" id="st-head"></div>
     <details id="st-add">
       <summary>依現場報分新增一球／補漏記</summary>
@@ -562,6 +588,8 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
         <button class="btn" id="st-use">套用報分</button>
       </div>
       <div class="cap" id="st-order"></div>
+      <div class="st-note" id="voice-clue" hidden></div>
+      <button class="btn small" id="voice-anchor" hidden>用上方比分回推，保留其他已確認比分</button>
       <div class="row">
         <button class="btn" id="st-confirm">確認無誤</button>
         <button class="btn" id="st-flip">改判得分方</button>
@@ -577,7 +605,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </details>
     </div>
     <div class="card st-stack">
-      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
+      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="priority">優先核對</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
       <div class="cap">＊ 包含暫估及相鄰得分不確定的回合。選一列可直接重聽。</div>
       <div class="st-list" id="st-points"></div>
       <div class="row"><button class="btn small" id="st-csv">下載核對表 CSV</button><button class="btn small" id="st-annot">回到標註</button></div>
@@ -835,9 +863,11 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 
 <dialog id="st-dialog"><div class="st-stack"><h2>本機製作 MP4</h2><progress id="st-progress" max="1" value="0"></progress><div id="st-percent" class="cap"></div><button class="btn" id="st-cancel">取消輸出</button></div></dialog>
 <script src="vendor/mediabunny-1.66.8.min.js"></script>
-<script src="review.js"></script>
+<script src="review.js?v=12"></script>
 <script src="mp4.js"></script>
-<script src="studio.js"></script>
+<script src="voice/score.js?v=12"></script>
+<script src="voice/panel.js?v=12"></script>
+<script src="studio.js?v=12"></script>
 <script>
 (() => {
 'use strict';
