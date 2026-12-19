@@ -187,7 +187,8 @@ function createStudio(app) {
     if(!next){toast('沒有其他待核對回合。');return;}
     el('filter').value='check';select(next.i);if(ready())listen();
   };
-  const fits=r=>({all:true,priority:r.check && (r.conflict||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const serveMismatch=r=>r.check && r.auto?.view?.clear && r.auto.view.left!==r.auto.view.expectedLeft;
+  const fits=r=>({all:true,serve:serveMismatch(r),priority:r.check && (r.conflict||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(info.rows.find(fits)?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -203,7 +204,7 @@ function createStudio(app) {
     el('editor').hidden=!r;
     el('csv').disabled=!n;
     const list=el('points'),top=list.scrollTop;
-    list.innerHTML=rows.filter(fits).map(x=>'<button data-idx="'+x.i+'" aria-current="'+(x.i===index)+'"><span>'+nOf(x)+'</span><span class="mono">'+number(x.t_end)+'</span><b>'+after(x)+'</b><small class="st-tag '+(x.check?'check':'')+'">'+x.status+(x.check&&!x.conflict?' *':'')+'</small></button>').join('')||'<div class="cap">沒有符合條件的回合。</div>';
+    list.innerHTML=rows.filter(fits).map(x=>'<button data-idx="'+x.i+'" aria-current="'+(x.i===index)+'"><span>'+nOf(x)+'</span><span class="mono">'+number(x.t_end)+'</span><b>'+after(x)+'</b><small class="st-tag '+(x.check?'check':'')+'">'+(serveMismatch(x)&&!x.conflict?'發球側不符':x.status)+(x.check&&!x.conflict?' *':'')+'</small></button>').join('')||'<div class="cap">沒有符合條件的回合。</div>';
     list.scrollTop=top;
     if(!r || !rows.some(fits)){el('editor').hidden=true;return;}
     voice.point(r,index);

@@ -1,14 +1,40 @@
-// Audio-only scoring. Inputs are 50 Hz acoustic features, match rules and,
+// Inputs are 50 Hz acoustic features, optional 10 Hz court motion, match rules and,
 // optionally, rally boundaries. No winner, score, or call time is read.
 const TableVoice=(()=>{
   const hz=50,cols=37, sigmoid=x=>1/(1+Math.exp(-x));
   const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
   const argmax=xs=>xs.indexOf(Math.max(...xs));
   const digits=Array.from({length:11},(_,i)=>i);
-  function rallies(raw){
+  // Motion logits: rally in progress, serve onset, rally end, left serving.
+  // The experimental fifth output (post-point movement) is deliberately unused.
+  function visual(v,t,c){
+    return v[5*clamp(Math.round(t*10),0,v.length/5-1)+c];
+  }
+  function motion(v,r){
+    let best=-Infinity,start=r.t_start;
+    for(let i=-18;i<=14;i++){
+      const t=r.t_start+i/10;
+      const value=visual(v,t,1)-.07*Math.abs(i);
+      if(value>best){best=value;start=t;}
+    }
+    let side=0;
+    for(let i=-4;i<=4;i++)side+=visual(v,start+i/10,3)/9;
+    return {side,serve:visual(v,start,1),finish:visual(v,r.t_end,2)};
+  }
+  // Sides change between games and once in the deciding game. Work from
+  // the pre-point score here; spoken scores use the next server instead.
+  function servingLeft(p,best){
+    const k=p.a+p.b;
+    const flip=p.gm+p.go+1===best&&Math.max(p.a,p.b)>=5;
+    return !!(p.openLeft ^ ((k>=20?k-10:Math.floor(k/2))%2) ^ flip);
+  }
+  function rallies(raw,v){
     const size=raw.length/cols;
     const sums=new Float64Array(size+1);
-    for(let i=0;i<size;i++)sums[i+1]=sums[i]+sigmoid((raw[i*cols+23]+raw[i*cols+36])/2);
+    for(let i=0;i<size;i++){
+      const sound=sigmoid((raw[i*cols+23]+raw[i*cols+36])/2);
+      sums[i+1]=sums[i]+(v ? .5*sound+.5*sigmoid(visual(v,i/hz,0)):sound);
+    }
     const a=Array.from({length:size},(_,i)=>(sums[Math.min(i+24,size)]-sums[Math.max(0,i-24)])/48);
     const order=[];
     for(let i=1;i<size-1;i++)if(a[i]>.24 && a[i]>=a[i-1] && a[i]>a[i+1])order.push(i);
@@ -59,18 +85,21 @@ const TableVoice=(()=>{
   }
   const logadd=(a,b)=>a===-Infinity?b:b===-Infinity?a:Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)));
   function decode(raw,opts={}){
-    const given=opts.times;
-    const rs=given ? given.map(({t_start,t_end},i)=>({t_start:t_start??Math.max(0,t_end-5,(given[i-1]?.t_end||0)+.1),t_end,strength:1})) : rallies(raw);
+    const given=opts.times,v=opts.vision;
+    if(v&&(!v.length||v.length%5||Math.abs(v.length-raw.length/cols)>100))
+      throw Error('音畫長度不一致，請使用未剪輯原片或改用聲音模式。');
+    const rs=given ? given.map(({t_start,t_end},i)=>({t_start:t_start??Math.max(0,t_end-5,(given[i-1]?.t_end||0)+.1),t_end,strength:1})) : rallies(raw,v);
     if(!rs.length)return {points:[],skipped:[],candidates:0};
     if(rs.some((r,i)=>!Number.isFinite(r.t_end)||r.t_end<=0||r.t_end>(raw.length/cols/hz)+.25||i && r.t_end<=rs[i-1].t_end))
       throw Error('回合時間不完整或超出影片，請改用整片偵測。');
     for(let i=0;i<rs.length;i++){
       const r=rs[i],next=rs[i+1];
+      if(v)r.motion=motion(v,r);
       r.audio=hear(raw,r.t_end,next?Math.max(r.t_end+.5,next.t_start):Infinity);
     }
     const need=opts.best_of?Math.ceil(opts.best_of/2):Infinity;
     const initial={a:0,b:0,gm:0,go:0,v:0,alpha:0};
-    let layer=[initial];
+    let layer=v?[{...initial,openLeft:0},{...initial,openLeft:1}]:[initial];
     const levels=[];
     for(let i=0;i<rs.length;i++){
       const r=rs[i],audio=r.audio,states=new Map();
@@ -80,9 +109,9 @@ const TableVoice=(()=>{
       const strength=given?1:clamp(r.strength,.01,.99);
       const take=given?0:1.45*Math.log(strength/(1-strength))+.95*audio.level-.05;
       function add(p,w,a,b,gm,go,cost){
-        const key=((gm*12+go)*100+a)*100+b;
+        const key=(((gm*12+go)*100+a)*100+b)*2+(p.openLeft||0);
         let node=states.get(key);
-        if(!node){node={a,b,gm,go,v:-Infinity,alpha:-Infinity,beta:-Infinity,edges:[]};states.set(key,node);}
+        if(!node){node={a,b,gm,go,openLeft:p.openLeft,v:-Infinity,alpha:-Infinity,beta:-Infinity,edges:[]};states.set(key,node);}
         node.edges.push({p,w,cost});
         node.alpha=logadd(node.alpha,p.alpha+cost);
         if(p.v+cost>node.v){node.v=p.v+cost;node.from=p;node.w=w;}
@@ -106,6 +135,13 @@ const TableVoice=(()=>{
           }else{
             const l=audio.left[x]??-1,r=audio.right[y]??-1;
             value=audio.level*(l+r+.22);
+          }
+          if(v){
+            const {side,serve,finish}=r.motion;
+            const consistency=side*(servingLeft(p,opts.best_of)?1:-1);
+            value+=clamp(consistency,-4.5,.4)*sigmoid(serve+3);
+            if(!given)value+=.6*clamp(serve+.5,-3,1)+.3*clamp(finish+.5,-3,1);
+            if(end)value+=last?2:clamp((gap-11)*.35,-2,3);
           }
           add(p,w,end?0:a,end?0:b,p.gm+(end&&a>b),p.go+(end&&b>a),take+value);
         }
@@ -136,16 +172,19 @@ const TableVoice=(()=>{
         const swap=opts.order!=='fixed'&&((Number(opts.first_server==='op')+game-1+(n>=20?n-10:Math.floor(n/2)))%2);
         const [x,y]=swap?[b,a]:[a,b];
         const direct=at!==null&&audio.heard[0]===x&&audio.heard[1]===y;
-        const strong=direct&&probability>=.8&&audio.level>=.75;
+        const view=v?{left:r.motion.side>0,expectedLeft:servingLeft(p,opts.best_of),
+          clear:Math.abs(r.motion.side)>=2&&r.motion.serve>=-2}:null;
+        const conflict=view?.clear&&view.left!==view.expectedLeft;
+        const strong=!conflict&&direct&&probability>=.8&&audio.level>=.75;
         points.push({t_start:r.t_start,t_end:r.t_end,winner:w,end_type:null,reason:null,note:'',rally:null,
           review:{kind:strong?'automatic':'estimate',game,a,b,at},
-          auto:{heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
+          auto:{...(view?{view}:{}),heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
           unsure:true});
       }else skipped.push({t_start:r.t_start,t_end:r.t_end,at});
       winner=p;
     }
     return {points:points.reverse(),skipped:skipped.reverse(),candidates:rs.length};
   }
-  return {decode,rallies};
+  return {decode,rallies,servingLeft};
 })();
 if(typeof module!=='undefined')module.exports=TableVoice;

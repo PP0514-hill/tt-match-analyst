@@ -1,7 +1,7 @@
 'use strict';
 // Worker-local models. Files contain only numeric parameters; never load code
 // or an arbitrary ONNX graph from a user's profile.
-importScripts('ort.wasm.min.js');
+importScripts('ort.wasm.min.js','vision.js?v=13');
 ort.env.wasm.numThreads=1;
 ort.env.wasm.wasmPaths=new URL('./',self.location.href).href;
 ort.env.logLevel='error';
@@ -79,8 +79,9 @@ function parameters(buf){
   if(i!==values.length)throw Error('辨識檔版本不符。');
   return heads;
 }
-async function run(x,profile){
-  const heads=parameters(profile);
+async function run(x,profile,grid){
+  const heads=parameters(profile.slice(0,TableVision.audioBytes));
+  const vision=grid?TableVision.infer(grid,new Float32Array(profile,TableVision.audioBytes)):null;
   const sessions=[];
   for(const f of ['zh','pair','digits']){
     const res=await fetch(f+'.onnx');
@@ -119,9 +120,9 @@ async function run(x,profile){
     }
     postMessage({percent:17+80*Math.min(frames,step+400)/frames});
   }
-  postMessage({raw},[raw.buffer]);
+  postMessage({raw,vision},vision?[raw.buffer,vision.buffer]:[raw.buffer]);
 }
-onmessage=({data})=>run(data.samples,data.profile).catch(e=>postMessage({error:String(e.message||e)}));
+onmessage=({data})=>run(data.samples,data.profile,data.grid).catch(e=>postMessage({error:String(e.message||e)}));
 function fft(re, im){   // in-place radix-2
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++){ let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j){ let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }

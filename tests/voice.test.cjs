@@ -49,3 +49,45 @@ test('no rallies yields no invented points',()=>{
   const {raw}=signal([]);
   assert.equal(decode(raw).points.length,0);
 });
+
+test('the opening service side persists across games, then flips at five in the decider',()=>{
+  const {servingLeft}=require('../voice/score.js');
+  const left=(a,b,gm=0,go=0)=>servingLeft({a,b,gm,go,openLeft:1},5);
+  assert(left(0,0)&&left(1,0)&&!left(1,1)&&left(2,2));
+  assert(left(0,0,1,0)&&left(0,0,1,1));
+  assert(left(10,10)&&!left(11,10)&&left(11,11));
+  assert(left(4,4,2,2)&&!left(4,5,2,2)&&left(5,5,2,2));
+  assert(!left(10,10,2,2)&&left(11,10,2,2));
+});
+test('motion supplies independent service evidence and preserves anchors',()=>{
+  const {raw,times}=signal([[1,0],[0,2],[1,2],[2,2]]);
+  const vision=new Float32Array(raw.length/37);
+  for(let i=0;i<vision.length;i+=5){
+    const t=i/50;
+    vision[i]=t%8>=1&&t%8<3?6:-6;
+    vision[i+1]=Math.abs(t%8-1)<.5?2:-6;
+    vision[i+2]=Math.abs(t%8-3)<.5?2:-6;
+    vision[i+3]=t<16?6:-6;
+  }
+  const opts={vision,best_of:5,first_server:'me'};
+  const {points}=decode(raw,opts);
+  assert.deepEqual(points.map(p=>p.auto.view.left),[true,true,false,false]);
+  assert(points.every(p=>p.auto.view.clear&&p.auto.view.left===p.auto.view.expectedLeft&&p.unsure));
+  const locked=decode(raw,{...opts,times,locks:[{game:1,a:0,b:1}]});
+  assert.equal(locked.points[0].winner,'op');
+  for(let i=0;i<8*50;i+=5)vision[i+3]=-6;
+  const bad=decode(raw,{...opts,times}).points[0];
+  assert.notEqual(bad.auto.view.expectedLeft,bad.auto.view.left);
+  assert.equal(bad.review.kind,'estimate');
+  assert.throws(()=>decode(raw,{vision:new Float32Array(5)}),/音畫/);
+  assert(!decode(raw,{}).points[0].auto.view);
+});
+test('vision uses a fixed profile size and rejects non-finite motion',()=>{
+  const {infer,profileBytes,audioBytes}=require('../voice/vision.js');
+  const weights=new Float32Array((profileBytes-audioBytes)/4);
+  const grid=new Float32Array(80*4);
+  assert.throws(()=>infer(grid,weights.subarray(1)));
+  assert.deepEqual(infer(grid,weights),new Float32Array(20));
+  grid[0]=NaN;
+  assert.throws(()=>infer(grid,weights));
+});
