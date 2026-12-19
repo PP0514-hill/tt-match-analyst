@@ -1,6 +1,13 @@
 // Inputs are 50 Hz acoustic features, optional 10 Hz court motion, match rules and,
 // optionally, rally boundaries. No winner, score, or call time is read.
 const TableVoice=(()=>{
+  const ball=typeof module!=='undefined'?require('./ball.js'):TableBall;
+  // openLeft denotes the side serving the first rally. First server and
+  // player positions both change at the start of each new game.
+  function leftIsMe(p,opts){
+    const decider=p.gm+p.go+1===opts.best_of&&Math.max(p.a,p.b)>=5;
+    return !!(p.openLeft^(opts.first_server==='op')^((p.gm+p.go)%2)^decider);
+  }
   const hz=50,cols=37, sigmoid=x=>1/(1+Math.exp(-x));
   const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
   const argmax=xs=>xs.indexOf(Math.max(...xs));
@@ -95,6 +102,7 @@ const TableVoice=(()=>{
     for(let i=0;i<rs.length;i++){
       const r=rs[i],next=rs[i+1];
       if(v)r.motion=motion(v,r);
+      if(v&&opts.ball)r.track=ball.inspect(opts.ball,r);
       r.audio=hear(raw,r.t_end,next?Math.max(r.t_end+.5,next.t_start):Infinity);
     }
     const need=opts.best_of?Math.ceil(opts.best_of/2):Infinity;
@@ -143,6 +151,12 @@ const TableVoice=(()=>{
             if(!given)value+=.6*clamp(serve+.5,-3,1)+.3*clamp(finish+.5,-3,1);
             if(end)value+=last?2:clamp((gap-11)*.35,-2,3);
           }
+          const shot=r.track?.last;
+          if(!given&&r.track?.lone)value-=3.5*(1-audio.level);
+          if(shot?.side){
+            const supports=(shot.side==='left')===leftIsMe(p,opts);
+            value+=(supports===(w==='me') ? .8:-.2)*shot.weight;
+          }
           add(p,w,end?0:a,end?0:b,p.gm+(end&&a>b),p.go+(end&&b>a),take+value);
         }
       }
@@ -175,10 +189,11 @@ const TableVoice=(()=>{
         const view=v?{left:r.motion.side>0,expectedLeft:servingLeft(p,opts.best_of),
           clear:Math.abs(r.motion.side)>=2&&r.motion.serve>=-2}:null;
         const conflict=view?.clear&&view.left!==view.expectedLeft;
-        const strong=!conflict&&direct&&probability>=.8&&audio.level>=.75;
+        const evidence=r.track?ball.summary(r.track,leftIsMe(p,opts)):null;
+        const strong=(!evidence?.winner||evidence.winner===w)&&!conflict&&direct&&probability>=.8&&audio.level>=.75;
         points.push({t_start:r.t_start,t_end:r.t_end,winner:w,end_type:null,reason:null,note:'',rally:null,
           review:{kind:strong?'automatic':'estimate',game,a,b,at},
-          auto:{...(view?{view}:{}),heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
+          auto:{...(evidence?{ball:evidence}:{}),...(view?{view}:{}),heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
           unsure:true});
       }else skipped.push({t_start:r.t_start,t_end:r.t_end,at});
       winner=p;

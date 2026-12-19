@@ -94,6 +94,7 @@ function createStudio(app) {
     view.closest('.panel').scrollTop=0;
   }
   const canvas=el('bug'),ctx=canvas.getContext('2d');
+  const flight=r=>r.auto?.ball??r.ball;
   function draw(){
     const show=!view.hidden && ready() && info && !info.timing && info.rows.length && $('drop').hidden;
     canvas.hidden=!show;
@@ -102,6 +103,10 @@ function createStudio(app) {
     if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
     ctx.clearRect(0,0,w,h);
     TTReview.paint(ctx,info.names,TTReview.boardAt(info.events,P.time),P.time,w,h);
+    if(step==='check'&&el('trail').checked){
+      const r=info.rows.find(x=>flight(x)&&x.begin-.45<=P.time&&P.time<=x.t_end+1.1);
+      if(r)TableBall.paint(ctx,flight(r),P.time,w,h);
+    }
   }
   function refresh(){
     if(view.hidden)return;
@@ -187,8 +192,34 @@ function createStudio(app) {
     if(!next){toast('沒有其他待核對回合。');return;}
     el('filter').value='check';select(next.i);if(ready())listen();
   };
+  const ballMismatch=r=>flight(r)?.winner&&flight(r).winner!==r.winner;
+  const faults={out:'出界',net:'掛網',miss:'未接回'};
+  function ballDetail(r){
+    const b=flight(r);
+    el('ball').hidden=!b;
+    if(!b)return;
+    const hits=Array.isArray(b.landings)?b.landings:[];
+    const n=Array.isArray(b.paths)?b.paths.length:0;
+    const fault=faults[b.label];
+    const label=fault&&b.winner?(b.winner==='me'?'對手':'我方')+'疑似'+fault+(b.used?'':'（僅供回看）'):'末球失誤未判定';
+    const last=hits.at(-1);
+    const detail=last?'最後落點疑似在'+(last.side==='left'?'左':'右')+'半桌':'未看清落點';
+    put('ball-result',n?n+' 段軌跡 · '+hits.length+' 個可能落點。'+detail+'，'+label+'。'+
+      (b.winner&&b.winner!==r.winner?'球路與目前判分不同，請回看。':''):'此回合沒有可靠軌跡，請依原片核對。');
+    el('bounce').disabled=!validTime(last?.t);
+    el('bounce').onclick=()=>{
+      if(!ready())return toast('請先載入對應原片。');
+      stop();video.pause();el('trail').checked=true;video.currentTime=last.t;
+    };
+    el('flight').onclick=()=>{
+      el('trail').checked=true;
+      const t=validTime(b.at)?b.at:r.t_end;
+      play([{start:Math.max(0,t-1.3),end:Math.min(t+.8,r.t_end+1.1)}],.35);
+    };
+  }
+  el('trail').onchange=draw;
   const serveMismatch=r=>r.check && r.auto?.view?.clear && r.auto.view.left!==r.auto.view.expectedLeft;
-  const fits=r=>({all:true,serve:serveMismatch(r),priority:r.check && (r.conflict||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const fits=r=>({all:true,ball:ballMismatch(r),fault:!!flight(r)?.label,serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(info.rows.find(fits)?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -204,10 +235,10 @@ function createStudio(app) {
     el('editor').hidden=!r;
     el('csv').disabled=!n;
     const list=el('points'),top=list.scrollTop;
-    list.innerHTML=rows.filter(fits).map(x=>'<button data-idx="'+x.i+'" aria-current="'+(x.i===index)+'"><span>'+nOf(x)+'</span><span class="mono">'+number(x.t_end)+'</span><b>'+after(x)+'</b><small class="st-tag '+(x.check?'check':'')+'">'+(serveMismatch(x)&&!x.conflict?'發球側不符':x.status)+(x.check&&!x.conflict?' *':'')+'</small></button>').join('')||'<div class="cap">沒有符合條件的回合。</div>';
+    list.innerHTML=rows.filter(fits).map(x=>'<button data-idx="'+x.i+'" aria-current="'+(x.i===index)+'"><span>'+nOf(x)+'</span><span class="mono">'+number(x.t_end)+'</span><b>'+after(x)+'</b><small class="st-tag '+(x.check?'check':'')+'">'+(x.check&&ballMismatch(x)&&!x.conflict?'球路不符':serveMismatch(x)&&!x.conflict?'發球側不符':x.status)+(x.check&&!x.conflict?' *':'')+'</small></button>').join('')||'<div class="cap">沒有符合條件的回合。</div>';
     list.scrollTop=top;
     if(!r || !rows.some(fits)){el('editor').hidden=true;return;}
-    voice.point(r,index);
+    voice.point(r,index);ballDetail(r);
     put('title','第 '+nOf(r)+'　'+r.score_me+'–'+r.score_op+' → '+after(r));
     put('status',r.status+(r.check?' · 待核對':''));
     el('status').classList.toggle('check',r.check);
@@ -263,6 +294,10 @@ function createStudio(app) {
       if(!validTime(end) || end<=(info.rows[index-1]?.t_end??-1) || end>=(info.rows[index+1]?.t_end??Infinity) ||
         (start!=null && (!validTime(start)||start>=end)) || (at!=null && (!validTime(at)||at<end)) ||
         (ready() && Math.max(end,at??0)>P.duration))return error('請檢查開始、結束、報分時間及相鄰回合的順序。');
+      if(start!==p.t_start||end!==p.t_end){
+        if(p.auto)delete p.auto.ball;
+        delete p.ball;
+      }
       p.t_start=start;p.t_end=end;p.review={...r.ev,at};
     }else{
       if(kind==='call'){
@@ -287,8 +322,10 @@ function createStudio(app) {
   for(const [id,k] of Object.entries({time:'time',use:'call',confirm:'confirmed',flip:'flip',estimate:'estimate'}))el(id).onclick=()=>edit(k);
   el('mark').onclick=()=>{if(ready())el('call').value=P.time.toFixed(2);else toast('請先載入原片。');};
   el('csv').onclick=()=>{
-    const rows=[['局','局內第幾分','回合結束秒數','得分方',...info.names,'依據','報分秒數','待核對','備註']];
-    for(const r of info.rows)rows.push([r.game,r.no,r.t_end,info.names[won(r)?0:1],r.after_me,r.after_op,r.status,r.ev.at,r.check?'是':'否',r.note]);
+    const rows=[['局','局內第幾分','回合結束秒數','得分方',...info.names,'依據','報分秒數','待核對','備註','軌跡段數','疑似落點（秒／側）','疑似失誤','球路推測得分方']];
+    for(const r of info.rows)rows.push([r.game,r.no,r.t_end,info.names[won(r)?0:1],r.after_me,r.after_op,r.status,r.ev.at,r.check?'是':'否',r.note,
+      flight(r)?.paths?.length,flight(r)?.landings?.map(h=>h.t+'／'+(h.side==='left'?'左':'右')).join('、'),
+      faults[flight(r)?.label]||'',flight(r)?.winner?info.names[flight(r).winner==='me'?0:1]:'']);
     const quote=x=>'"'+String(x??'').replace(/^\s*[=+\-@]/,"'$&").replaceAll('"','""')+'"';
     app.saveBlob(stem()+'-核對表.csv','\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n'),'text/csv');
   };

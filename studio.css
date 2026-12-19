@@ -72,3 +72,8 @@ body[data-tab=studio] #btnUndo{display:none}
 #voice-other{margin-top:8px;max-height:145px;overflow:auto}
 #voice-state{color:#285268}
 #voice-clue{border-color:#49839a;background:#edf5f8;color:#214b60}
+
+#st-ball{background:#edf5f1;color:#153f39;border-left:3px solid #338475;padding:10px 12px;border-radius:6px;font-size:14px}
+#st-ball .row,#st-ball-result,#st-ball .cap{margin-top:7px}
+#st-ball label{font-size:13px;cursor:pointer}
+#st-ball input{accent-color:#206454}

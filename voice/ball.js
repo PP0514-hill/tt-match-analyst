@@ -1,0 +1,277 @@
+// White ball detector. All geometry is in a normalized 960 x 540 image.
+const TableBall=(()=>{
+  const W=960,H=360,top=128;
+  const offsets=[-7,7,-W*7,W*7,-5*W-5,-5*W+5,5*W-5,5*W+5];
+  function detect(prev,now,next){
+    const spots=[];
+    for(let y=9;y<H-9;y+=2){
+      for(let x=40,i=y*W+x;x<W-40;x+=2,i+=2){
+        const a=now[i];
+        if(a<121||a-prev[i]<22||a-next[i]<22)continue;
+        const c=(a*2+now[i-1]+now[i+1]+now[i-W]+now[i+W])/6;
+        const b=(prev[i]+next[i]+prev[i+W]+next[i-W])/4;
+        if(c-b<30||c<119)continue;
+        let ring=0;
+        for(const d of offsets)ring+=now[i+d];
+        const diff=c-ring/8;
+        if(diff<23)continue;
+        const q=.52*diff+.48*(c-b)+.3*(c-150);
+        if(q>36)spots.push({x,y:y+top,q:Math.round(q)});
+      }
+    }
+    spots.sort((a,b)=>b.q-a.q);
+    const result=[];
+    for(const p of spots){
+      if(!result.some(b=>Math.abs(p.x-b.x)<11&&Math.abs(p.y-b.y)<9))result.push(p);
+      if(result.length>=10)break;
+    }
+    return result;
+  }
+  function sampler(){
+    const canvas=document.createElement('canvas');
+    canvas.width=W;canvas.height=H;
+    const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+    const buffers=Array.from({length:3},()=>new Uint8Array(W*H));
+    const frames=[],edges=[];
+    let count=0,time=0;
+    return {frames,edges,read(sample){
+      if(sample.timestamp<time+.021&&count)return;
+      sample.draw(ctx,0,-top,W,540);
+      const rgb=ctx.getImageData(0,0,W,H).data;
+      const gray=buffers[count%3];
+      for(let i=0;i<gray.length;i++)gray[i]=rgb[i*4+1];
+      if(count%30===0){
+        const line=[];
+        for(let x=295;x<746;x+=5){
+          let found=0;
+          for(let y=H-10;y>130;y--){
+            const j=4*(y*W+x);
+            if(rgb[j+2]-rgb[j]>28&&gray[y*W+x]>87&&gray[(y+5)*W+x]<78){found=y+top;break;}
+          }
+          line.push(found);
+        }
+        edges.push([sample.timestamp,line]);
+      }
+      if(count>=2)frames.push([+time.toFixed(4),detect(buffers[(count+1)%3],buffers[(count+2)%3],gray)]);
+      count++;time=sample.timestamp;
+    }};
+  }
+  const abs=Math.abs;
+  const median=a=>a.sort((x,y)=>x-y)[a.length>>1];
+  // Estimate the two visible blue-to-dark edges separately as the camera moves.
+  function court(edges,t){
+    let lo=0,hi=edges.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>1;
+      if(edges[mid][0]<t)lo=mid+1;else hi=mid;
+    }
+    const i=lo&&(!edges[lo]||t-edges[lo-1][0]<edges[lo][0]-t)?lo-1:lo;
+    const rows=edges.slice(Math.max(0,i-2),i+3).map(a=>a[1]);
+    if(!rows.length)return null;
+    const line=rows[0].map((_,j)=>median(rows.map(r=>r[j])));
+    let best=null;
+    for(let k=35;k<=69;k+=2){
+      for(const m of [.03,.065,.1]){
+        const values=[];
+        for(let j=k-39;j<=k+23;j++){
+          if(line[j]>250)values.push(line[j]-(j-k)*5*(j<=k?m:-.18));
+        }
+        if(values.length<32)continue;
+        const y=median(values);
+        const score=values.reduce((s,a)=>s+Math.max(0,1-abs(a-y)/6),0);
+        if(!best||score>best.score)best={score,y,x:295+k*5,m};
+      }
+    }
+    return best?.score>22?best:null;
+  }
+  function trace(data,r){
+    const {frames,edges}=data;
+    const table=court(edges,r.t_end);
+    if(!table)return [];
+    const l=r.t_start-.45,h=r.t_end+1.1;
+    let a=0,b=frames.length;
+    while(a<b){const m=(a+b)>>1;if(frames[m][0]<l)a=m+1;else b=m;}
+    const group=[];
+    for(;a<frames.length&&frames[a][0]<h;a++){
+      const [t,spots]=frames[a],row=[];
+      for(const {x,y,q} of spots){
+        const u=x-table.x,v=y-table.y-table.m*u;
+        if(q<57||u< -423||u>325||v< -181||v>81)continue;
+        row.push({t,x,y,q,u,v});
+      }
+      group.push(row);
+    }
+    const candidates=[];
+    for(let i=0;i<group.length-2;i++){
+      for(const f of group[i]){
+        for(let j=i+1;j<=i+2;j++)for(const p of group[j]){
+          const dt=(p.t-f.t)*30;
+          let vx=(p.x-f.x)/dt,vy=(p.y-f.y)/dt;
+          if(abs(vx)<8||abs(vx)>86||abs(vy)>36)continue;
+          const path=[f,p],dir=Math.sign(vx);
+          let merit=0,last=p;
+          for(let k=j+1;k<group.length;k++){
+            const gap=(group[k][0]?.t-last.t)*30;
+            if(gap>2.1)break;
+            let best=-Infinity,pick,dx,dy;
+            for(const s of group[k]){
+              const x=(s.x-last.x)/gap,y=(s.y-last.y)/gap;
+              if(x*dir<4||abs(x-vx)>6+.38*abs(vx)||abs(y)>36)continue;
+              const bounce=last.v> -52&&last.v<5&&vy>1&&y<0;
+              const errY=Math.min(abs(y-vy-1.6*gap),bounce?3+.35*abs(y+.78*vy):100);
+              if(errY>7)continue;
+              const q=Math.min(1.6,s.q/94)-abs(x-vx)/(9+.3*abs(vx))-errY/10-.14*(gap-1);
+              if(q>best){best=q;pick=s;dx=x;dy=y;}
+            }
+            if(pick&&best>.06){
+              path.push(pick);last=pick;merit+=best;
+              vx=.27*vx+.73*dx;vy=dy;
+            }
+          }
+          const span=abs(last.u-f.u);
+          if(path.length<4||span<65||Math.min(last.u,f.u)>127||Math.max(last.u,f.u)<-185)continue;
+          if(merit<.35*path.length-1||Math.max(...path.map(x=>x.v))< -126)continue;
+          const density=path.length/(1+(last.t-f.t)*30);
+          const quality=path.reduce((s,p)=>s+p.q,0)/path.length;
+          if(quality<90||density<.67||path.length<6&&density<.79||span<80&&quality<108)continue;
+          if(!path.some(p=>p.v< -22&&p.v> -108&&abs(p.u)<166))continue;
+          const speed=span/((last.t-f.t)*30);
+          if(speed<8.5||speed>78)continue;
+          candidates.push({path,merit:merit+span/80+path.length*.35,dir});
+        }
+      }
+    }
+    const taken=new Set(),tracks=[];
+    for(const s of candidates.sort((a,b)=>b.merit-a.merit)){
+      if(s.path.filter(p=>taken.has(p.t)).length>1)continue;
+      for(const p of s.path)taken.add(p.t);
+      tracks.push(s);
+    }
+    return tracks.sort((a,b)=>a.path[0].t-b.path[0].t);
+  }
+  function landings(path){
+    const events=[];
+    for(let i=1;i<path.length-1;i++){
+      const p=path[i],a=path[i-1],b=path[i+1];
+      if(p.v< -56||p.v>3||p.v<a.v||p.v<b.v)continue;
+      const dy=p.v-a.v,up=p.v-b.v;
+      if(dy+up<8||dy<1||up<1)continue;
+      // Estimate contact from the change of vertical velocity. Allow for
+      // the radius and a bounce between frames, then project onto the desk.
+      const v=p.v+4+Math.min(6,abs(dy-up)*.4);
+      const depth=-v/40;
+      const u=p.u+Math.sign(b.x-a.x)*(dy-up)*.45;
+      const across=(u+225-195*depth)/(225-38*depth);
+      if(!Number.isFinite(across)||depth<0||depth>1||across<0||across>1)continue;
+      events.push({t:p.t,x:p.x,y:p.y,side:across<.5?'left':'right',across:+across.toFixed(2)});
+    }
+    return events;
+  }
+  function framesAfter(frames,t,duration){
+    let i=0,j=frames.length;
+    while(i<j){const mid=(i+j)>>1;if(frames[mid][0]<=t)i=mid+1;else j=mid;}
+    const result=[];
+    for(;i<frames.length&&frames[i][0]<t+duration;i++)result.push(frames[i]);
+    return result;
+  }
+  function inspect(data,r){
+    const tracks=trace(data,r);
+    const shots=tracks.map(({path,dir,merit})=>{
+      const hits=landings(path);
+      const a=path[0],b=path.at(-1),c=path.at(-2);
+      const span=abs(b.u-a.u);
+      const crossed=path.some(p=>abs(p.u)<90&&p.v< -39);
+      const incoming=dir>0?'right':'left',outgoing=dir>0?'left':'right';
+      const bounces=hits.filter(e=>e.side===incoming);
+      const stop=b.u*dir;
+      const dy=(b.v-c.v)/(30*(b.t-c.t));
+      const vx=(b.u-c.u)/(30*(b.t-c.t));
+      const nearNet=abs(b.u)<116&&b.v> -62&&b.v< -10&&abs(b.v+38+.17*b.u)<19;
+      let label=null,side=null,weight=0;
+      // A track cut short after a bounce may simply mean the racket
+      // obscured the return. Require a second bounce or a long run-out.
+      if(bounces.length&&crossed){
+        if(bounces.length>=2||stop>(dir>0?208:260)&&b.v> -22&&span>215){
+          label='miss';side=outgoing;weight=bounces.length>=2?1:0;
+        }
+      }else if(crossed&&dy>2&&stop>64&&b.v>(dir>0?-37:0)){
+        label='out';side=incoming;weight=2;
+      }else if(nearNet&&dy>0&&span>76&&a.v< -22){
+        label='net';side=incoming;weight=1.85;
+      }else if(crossed&&dy>5&&span>128&&stop>110){
+        // Project at most two frames to the receiving baseline.
+        const dt=((dir>0?-37:-4)-b.v)/dy;
+        if(dt>0&&dt<=2.1&&stop+abs(vx)*dt>(dir>0?165:233)){
+          label='out';side=incoming;weight=1;
+        }
+      }
+      return {path,hits,side,label,weight,span,merit,dir};
+    });
+    const last=shots.filter(s=>s.path.at(-1).t>r.t_end-1.1&&s.path[0].t<r.t_end+.4&&s.path.at(-1).v> -110).at(-1);
+    if(last){
+      const path=last.path,tail=path.at(-1),head=path[0];
+      const dt=tail.t-r.t_end;
+      // Reject stale flights, including an earlier stroke when the final
+      // exchange was occluded. A net contact should arrest forward motion.
+      if(dt<-.65||dt>.65||path.length<5){
+        last.weight=0;last.side=null;last.label=null;
+      }else if(last.label==='net'){
+        const stopped=framesAfter(data.frames,tail.t,.30).filter(([t,spots])=>
+          spots.some(p=>p.q>92&&abs(p.x-tail.x)<35&&abs(p.y-tail.y)<25)).length;
+        const netHeight=tail.v+38+.17*tail.u;
+        if(stopped<2&&(netHeight< -6||head.u*last.dir> -65)){
+          last.weight=0;last.side=null;last.label=null;
+        }else last.weight=stopped>=2?2.4:1.1;
+      }else if(last.label==='out'){
+        // Single-camera depth and the far baseline are uncertain; discount
+        // apparent outs when contact may be hidden between frames.
+        last.weight=tail.v<(last.dir<0?6:-18) ? .7:2;
+      }
+    }
+    // A lone flight with neither a landing nor a terminal event can be a
+    // ball being returned between points. Let a clear announcement override it.
+    const lone=shots.length===1&&!last?.label&&!shots[0].hits.length;
+    return {shots,last,lone};
+  }
+  function summary({shots,last},meLeft){
+    const winner=last?.side?((last.side==='left')===meLeft?'me':'op'):null;
+    return {winner,label:last?.label||null,at:last?.path.at(-1).t??null,
+      used:!!last?.weight,paths:shots.map(s=>s.path.map(p=>[+p.t.toFixed(3),p.x,p.y])),
+      landings:shots.flatMap(s=>s.hits)};
+  }
+  function paint(ctx,ball,time,width,height){
+    if(!Array.isArray(ball.paths)||!Array.isArray(ball.landings))return;
+    ctx.save();
+    ctx.scale(width/960,height/540);
+    ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.shadowBlur=3;ctx.shadowColor='#001821';
+    for(const path of ball.paths){
+      if(!Array.isArray(path)||!path.length)continue;
+      let prev=null;
+      for(const p of path){
+        if(!Array.isArray(p)||!p.every(Number.isFinite))continue;
+        const age=time-p[0];
+        if(age<-.018||age>.46)continue;
+        ctx.globalAlpha=Math.max(.2,1-age*1.8);
+        if(prev&&p[0]-prev[0]<.08){
+          ctx.beginPath();ctx.moveTo(prev[1],prev[2]);ctx.lineTo(p[1],p[2]);
+          ctx.strokeStyle='#49ffe0';ctx.lineWidth=2.8;ctx.stroke();
+        }
+        prev=p;
+      }
+      if(prev&&time-prev[0]<.06){
+        ctx.beginPath();ctx.arc(prev[1],prev[2],8,0,Math.PI*2);
+        ctx.strokeStyle='#8cfff4';ctx.lineWidth=2;ctx.stroke();
+      }
+    }
+    ctx.globalAlpha=1;
+    for(const h of ball.landings){
+      if(!h||![h.t,h.x,h.y].every(Number.isFinite)||time<h.t-.03||time>h.t+.6)continue;
+      ctx.beginPath();ctx.ellipse(h.x,h.y+4,14,6,0,0,Math.PI*2);
+      ctx.lineWidth=3;ctx.strokeStyle='#ffda56';ctx.stroke();
+    }
+    ctx.restore();
+  }
+  return {paint,sampler,court,trace,inspect,landings,summary};
+})();
+if(typeof module!=='undefined')module.exports=TableBall;

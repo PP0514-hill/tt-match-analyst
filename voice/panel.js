@@ -21,15 +21,17 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
   }
   function updateProfile(){
     const fusion=profile?.byteLength===TableVision.profileBytes;
-    ui('engine').options[0].disabled=!fusion;
-    ui('engine').value=fusion?'fusion':'audio';
+    for(const o of ui('engine').options)o.disabled=!fusion&&o.value!=='audio';
+    ui('engine').value=fusion?'track':'audio';
     updateTip();
     ui('profile').textContent=profile?(fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
     ui('forget').hidden=!profile;
     ui('pick').textContent=profile?'更換辨識檔':'匯入辨識檔';
   }
   function updateTip(){
-    ui('tip').textContent=ui('engine').value==='fusion'?
+    ui('tip').textContent=ui('engine').value==='track'?
+      '白球、藍桌、橫拍，近端在左、遠端在右。建議固定鏡位 30 fps。球路追蹤較耗時，未看清時沿用影像與報分。':
+      ui('engine').value==='fusion'?
       '適用固定鏡位、兩人分居畫面左右的比賽。以發球動作、輪發與換邊核對報分，無法確認每一球落點。':
       ui('engine').options[0].disabled?'匯入新版辨識檔可啟用影像交叉判讀。':'只使用音軌與計分規則，適用不同拍攝角度。';
   }
@@ -80,7 +82,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       opts.times=m.points.map(({t_start,t_end})=>({t_start,t_end}));
     }
     reset();stop();video.pause();
-    const fusion=ui('engine').value==='fusion';
+    const tracking=ui('engine').value==='track',fusion=tracking||ui('engine').value==='fusion';
     const task=job={m,file,controller:new AbortController()};
     const fail=e=>{
       if(job!==task)return;
@@ -100,15 +102,17 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
       let grid;
       if(fusion){
         say('正在本機讀取影像，偵測發球與回合。');
+        const sampler=tracking?TableBall.sampler():null;
         grid=await TableVision.extract(file,task.controller.signal,fraction=>{
           if(job!==task)return;
           ui('progress').value=1+fraction*39;
-          say('讀取球桌兩側動作　'+Math.floor(fraction*100)+'%');
-        });
+          say((tracking?'追蹤白球與發球動作　':'讀取球桌兩側動作　')+Math.floor(fraction*100)+'%');
+        },sampler);
         if(job!==task)return;
+        if(sampler)opts.ball={frames:sampler.frames,edges:sampler.edges};
       }
       say('正在載入辨識引擎，首次約需下載 30 MB。');
-      const worker=task.worker=new Worker('voice/recognize.js?v=13');
+      const worker=task.worker=new Worker('voice/recognize.js?v=14');
       worker.onerror=()=>fail(Error('無法啟動本機引擎，請從正式網站用桌面 Chrome 重試。'));
       worker.onmessage=({data})=>{
         if(job!==task)return;
@@ -131,7 +135,9 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
           reset();
           candidate={result,opts,raw:data.raw,m,file};
           const conflicts=result.points.filter(p=>p.auto.view?.clear&&p.auto.view.left!==p.auto.view.expectedLeft).length;
-          say((fusion?'交叉判讀完成，發球側不符 '+conflicts+' 球。':'')+'建議計入 '+n+' 球，找到 '+calls+' 個疑似報分，另略過 '+result.skipped.length+' 段。分數可能有誤，請核對後再輸出。');
+          const tracked=result.points.filter(p=>p.auto.ball?.paths?.length).length;
+          const ballMsg=tracking?(tracked?'追蹤到 '+tracked+' 球的部分球路。':'無法辨認桌面或白球，已改用影像與報分。'):'';
+          say(ballMsg+(fusion?'交叉判讀完成，發球側不符 '+conflicts+' 球。':'')+'建議計入 '+n+' 球，找到 '+calls+' 個疑似報分，另略過 '+result.skipped.length+' 段。分數可能有誤，請核對後再輸出。');
           ui('apply').hidden=false;
         }catch(e){fail(e);}
       };
@@ -145,9 +151,9 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn}) {
     if(current()!==m||file!==source()){reset();say('影片已變更，請重新辨識。');return;}
     const id='auto-'+crypto.randomUUID();
     const draft={schema:'tt-match/2',id,meta:{...m.meta,first_server:opts.first_server,
-      title:(m.meta.title||file.name)+' · 自動草稿',note:opts.vision?'影像、報分與規則交叉試判，待人工核對。':'音訊試判，待人工核對。'},
+      title:(m.meta.title||file.name)+' · 自動草稿',note:opts.ball?'球路、動作與報分試判，待人工核對。':opts.vision?'影像、報分與規則交叉試判，待人工核對。':'音訊試判，待人工核對。'},
       video:file.name,video_fp:app.videoFp(file),points:result.points,
-      voice:{version:opts.vision?2:1,engine:opts.vision?'fusion':'audio',order:opts.order,skipped:result.skipped,sourceId:m.id}};
+      voice:{version:opts.ball?3:opts.vision?2:1,engine:opts.ball?'track':opts.vision?'fusion':'audio',order:opts.order,skipped:result.skipped,sourceId:m.id}};
     session={id,opts,raw,original:m};
     reset();switchTo(draft);
     ui('box').open=false;
