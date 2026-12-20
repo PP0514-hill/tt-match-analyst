@@ -167,9 +167,10 @@ const Court=(()=>{
   }
   function describe(c,q){
     if(!c)return '';
+    if(c.mode==='board')return '翻分牌變化 '+(c.signals?.length||0)+' 次。';
     const status=c.mode==='manual'?'手動校正':c.mode==='auto'?'自動校正':'未定位，沿用原鏡位';
     return status+' · 找到桌角 '+Math.round(c.found*100/Math.max(1,c.samples))+'% 取樣，排除 '+c.removed+' 個場外候選點。'+
-      (c.judge?'手勢配對 '+(q?.gestures||0)+' / '+(c.signals?.length||0)+' 次。'+(q?.gestureTiming?'依手勢估計回合時間。':''):'');
+      (c.judge?'手勢配對 '+(q?.gestures||0)+' / '+(c.signals?.length||0)+' 次。'+(q?.gestureTiming?'依球路與手勢配對。':''):'');
   }
   return {locate,posture,peaks,inside,monitor,describe};
 

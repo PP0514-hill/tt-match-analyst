@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#102638">
-<!-- 再來一顆 v21.0 · 本機復盤 -->
+<meta name="theme-color" content="#fafaf8">
+<!-- 再來一顆 v22.0 · 本機復盤 -->
 <title>再來一顆｜桌球逐分復盤</title>
 
 <style>
@@ -352,12 +352,14 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 .rallypick .rp:hover{background:var(--pp-bg-card-sub)}
 .rallypick .rp.sel{border-color:var(--pp-accent);background:var(--pp-accent-soft);color:var(--pp-accent-deep)}
 @media(pointer:coarse){.rallypick .rp{height:40px;min-width:40px}}
-</style><link rel="stylesheet" href="studio.css?v=21">
-<link rel="stylesheet" href="refresh.css?v=21"></head><body>
+</style><link rel="stylesheet" href="studio.css?v=22">
+<link rel="stylesheet" href="refresh.css?v=22"></head><body>
 
 <header class="top"><div class="top-in">
-  <svg aria-hidden="true" width="38" height="38" viewBox="0 0 40 40"><path d="M9 25C-5 10 14 -5 26 7c5 6 3 15-2 19l10 9-5 4-9-11Q13 30 9 25" fill="#40dfbf"/><path d="M7 22L24 28" stroke="#102638" stroke-width="3"/><circle cx="34" cy="10" r="5" fill="#ffc866"/></svg><h1>再來一顆<span class="sub">桌球逐分復盤</span> <span id="matchTitleTop">未命名比賽</span></h1>
-  <button class="btn small" id="btnHelp" type="button" style="margin-left:auto">使用說明</button>
+  <h1><button class="brand" type="button" id="home" aria-label="再來一顆，回到首頁">
+    <svg aria-hidden="true" width="30" height="30" viewBox="0 0 32 32"><g transform="rotate(38 14 15)" fill="currentColor"><ellipse cx="14" cy="12" rx="10" ry="11"/><rect x="12" y="18" width="4" height="14" rx="1.2"/><path d="M6 18H22" stroke="white" stroke-width="1.4"/></g><circle cx="27" cy="5" r="3.5" fill="#e45626"/></svg>再來一顆</button></h1>
+  <span id="matchTitleTop">未命名比賽</span>
+  <nav aria-label="常用操作"><button type="button" id="continue">回到比賽</button><button type="button" id="library">我的比賽</button><button id="btnHelp" type="button">使用說明</button></nav>
 </div></header>
 
 <main class="work">
@@ -370,44 +372,25 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <div class="scorebug" id="scoreBug" hidden aria-live="polite"></div>
       <div class="exporting" id="exportOverlay" hidden></div>
       <div class="drop" id="drop">
-        <svg class="court-art" viewBox="0 0 800 440" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-          <defs>
-            <linearGradient id="tableFill" x2=".75" y2="1"><stop stop-color="#218a98"/><stop offset="1" stop-color="#0b495f"/></linearGradient>
-            <pattern id="mesh" width="7" height="6" patternUnits="userSpaceOnUse"><path d="M0 6V0H7" stroke="#8bdbd9" fill="none" opacity=".55"/></pattern>
-          </defs>
-          <g transform="translate(0 18)">
-            <path d="M204 358L665 217 1020 292 508 505Z" fill="url(#tableFill)" stroke="#8bd5cd" stroke-width="3"/>
-            <path d="M204 359L508 506V528L204 379Z" fill="#071b2c"/>
-            <path d="M373 303L735 424 M333 420L809 250" stroke="#b5e3da" stroke-width="2"/>
-            <path d="M387 238L808 341V459L387 303Z" fill="#123652"/>
-            <path d="M387 238L808 341V459L387 303Z" fill="url(#mesh)" stroke="#5cb4bb"/>
-            <path d="M387 238L808 341" stroke="#d2efe9" stroke-width="5"/>
-            <path d="M387 232V314" stroke="#071a28" stroke-width="9"/>
-            <path d="M298 99Q375 56 471 304Q509 181 602 151" fill="none" stroke="#b9ece6" stroke-width="2.5" stroke-dasharray="6 8"/>
-            <ellipse cx="472" cy="309" rx="23" ry="6" fill="#092338" opacity=".5"/>
-            <circle cx="604" cy="150" r="14" fill="#ffca65"/><circle cx="600" cy="145" r="5" fill="#ffedbe"/>
-            <g transform="translate(697 112) rotate(29)">
-              <rect x="-15" y="48" width="30" height="93" rx="7" fill="#e4a366"/>
-              <path d="M-8 67V135H5V67" fill="#ffe2ae"/>
-              <ellipse rx="66" ry="79" cx="5" cy="3" fill="#061c2d" stroke="#ffdcab" stroke-width="5"/>
-              <ellipse rx="66" ry="79" fill="#fa725a"/><path d="M-45 58Q0 103 46 58" fill="#ffe2ae"/>
-            </g>
-          </g>
-        </svg>
         <div class="start-copy">
-          <h2>載入比賽影片</h2><p>拖曳到這裡，或從裝置選取</p>
-          <button class="btn" id="pickVideoBtn" type="button"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6"/></svg>選擇影片</button>
+          <svg class="serve" viewBox="0 0 148 92" aria-hidden="true">
+            <g stroke="currentColor" fill="none" stroke-width="2.8" stroke-linejoin="round">
+              <path d="M49 60 14 74Q10 75 14 80L17 84Q18 86 22 84L55 66"/>
+              <path d="M44 62Q67 43 105 58C135 70 100 83 65 73Q49 69 44 62Z" fill="currentColor"/>
+              <path d="M38 64Q42 63 47 66C57 72 94 87 114 72" stroke-width="2"/>
+              <path d="M82 5Q73 19 74 30" stroke-dasharray="2 6" stroke-linecap="round" stroke="#92928c" stroke-width="2"/>
+            </g>
+            <circle cx="75" cy="38" r="10.5" fill="#e45320"/>
+          </svg>
+          <h2>載入比賽影片</h2>
+          <p>將影片拖到這裡，或從裝置選取</p>
+          <button class="btn" id="pickVideoBtn" type="button"><svg viewBox="0 0 20 20" aria-hidden="true" width="18" height="18"><path d="M10 3v14M3 10h14" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>選擇影片</button>
           <input type="file" id="videoFile" accept="video/*" hidden>
-          <p class="local">影片在本機處理，不會上傳</p>
+          <div class="start-actions"><button id="manual" type="button">手動記分</button><span aria-hidden="true"></span><button id="openRecord" type="button">匯入紀錄</button></div>
         </div>
+        <p class="local"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.6"/><path d="M5 7V5a3 3 0 1 1 6 0v2"/></svg>影片只在本機處理</p>
       </div>
     </div>
-    <div class="quick" aria-label="復盤工具">
-      <button type="button" id="quickAI"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg><span>自動計分<small>判讀球路與報分</small></span></button>
-      <button type="button" id="quickStats"><svg viewBox="0 0 24 24"><path d="M3 3v18h19M8 16v-5m5 5V5m5 11V8"/></svg><span>賽後分析<small>查看每局得失分</small></span></button>
-      <button type="button" id="quickMovie"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 9l5 3-5 3Z"/></svg><span>影片輸出<small>計分板與精華</small></span></button>
-    </div>
-    <button class="btn small" id="firstTime" type="button">查看操作說明 →</button>
     <div class="timeline" id="timeline" title="點擊跳轉"><canvas id="tlCanvas"></canvas></div>
     <div class="tl-meta cap">
       <span class="mono" id="tcur">00:00.0</span>
@@ -421,7 +404,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <select id="speed" class="btn small" style="width:auto" aria-label="播放速度">
         <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
       </select>
-      <button class="btn small" id="btnSwap" type="button">換影片</button>
+      <button class="btn small" id="btnSwap" type="button">更換影片</button>
       <label class="ck" id="rallyModeWrap" hidden title="每段回合結束自動暫停問誰得分；繼續播放時跳過撿球、聊天的空檔"><input type="checkbox" id="rallyMode" checked>回合模式</label>
       <button class="btn small" id="btnReplay" type="button" hidden title="P：以 0.5 倍速重看播放頭所在的這段回合">重播回合</button>
       <button class="btn small" id="btnPrevRally" type="button" hidden title="[：上一段回合">‹ 段</button>
@@ -515,7 +498,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
         <div class="seg" id="segReceiver" role="group" aria-label="這一局首接球員"></div></div>
       <p class="cap" style="margin:0">中途開錄請填已完成的局數。按 <kbd>S</kbd> 更正本局首發。</p>
     </div>
-    <div class="score-head"><b>即時比分</b><span id="score-format"></span></div>
+    <div class="score-head"><b>比分</b><span id="score-format"></span></div>
     <div class="board">
       <div>
         <div class="name"><span class="srv" id="srvMe"></span><span id="nameMe">我</span></div>
@@ -533,7 +516,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
     <div class="row board-tools"><button class="btn small" id="voice-open">自動計分</button><button class="btn small" id="btnSetup" type="button">比賽設定</button><button class="btn small touch-only" id="btnSrv" type="button">換首發</button></div>
 
     <div class="step">
-      <div class="row" style="justify-content:space-between;align-items:baseline"><h3 id="stepLabel">這一分</h3><span class="kbstate" id="kbState">鍵盤</span></div>
+      <div class="row" style="justify-content:space-between;align-items:baseline"><h3 id="stepLabel">手動記分</h3><span class="kbstate" id="kbState">鍵盤</span></div>
       <div class="q" id="stepQ">誰得分？ <kbd>A</kbd> 我　<kbd>L</kbd> 對手</div>
       <div class="choices" id="choices"></div>
       <div class="pend" id="pend"></div>
@@ -561,16 +544,16 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
   </div>
   <div class="cap" id="st-media"></div>
   <nav class="st-nav" aria-label="復盤步驟">
-    <button data-step="check">① 報分核對</button>
-    <button data-step="summary">② 賽後分析</button>
-    <button data-step="movie">③ 影片輸出</button>
+    <button data-step="check">核對</button>
+    <button data-step="summary">摘要</button>
+    <button data-step="movie">輸出</button>
   </nav>
   <div id="st-error" class="st-note" role="alert" hidden></div>
   <div id="st-check" class="st-stack">
     <details id="voice-box" class="card">
-      <summary>自動計分 <span class="st-tag check">v21</span></summary>
+      <summary>自動計分</summary>
       <div class="st-stack">
-        <div class="cap">11 分制單打，從 0–0 開始。試判另存草稿。</div>
+        <div class="cap">單打 11 分制，從 0–0 開始。結果另存草稿。</div>
         <div class="row">
           <button id="voice-pick" class="btn small">匯入辨識檔</button>
           <input id="voice-file" type="file" accept=".ttvoice" hidden>
@@ -578,18 +561,25 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
           <button id="voice-forget" class="btn small" hidden>移除</button>
         </div>
         <div class="row">
-          <label class="f st-flex">判讀方式<select id="voice-engine"><option value="action" disabled>完整判讀 · 球路、報分與手勢</option><option value="pro" disabled>人聲降噪＋個人報分＋末拍辨識</option><option value="zh" disabled>中文報分＋桌球 AI＋重發與漏球檢查</option><option value="ai" disabled>桌球 AI＋球路＋報分</option><option value="track" disabled>球路追蹤＋影像＋聲音＋規則</option><option value="fusion" disabled>影像＋聲音＋規則</option><option value="audio" selected>聲音＋規則</option></select></label>
+          <label class="f st-flex">判讀方式<select id="voice-engine"><option value="action" disabled>完整判讀</option><option value="pro" disabled>人聲降噪＋個人報分＋末拍辨識</option><option value="zh" disabled>中文報分＋桌球 AI＋重發與漏球檢查</option><option value="ai" disabled>桌球 AI＋球路＋報分</option><option value="track" disabled>球路追蹤＋影像＋聲音＋規則</option><option value="fusion" disabled>影像＋聲音＋規則</option><option value="audio" selected>聲音＋規則</option></select></label>
         </div>
         <div class="cap" id="voice-tip">匯入新版辨識檔可啟用影像交叉判讀。</div>
         <div class="row">
-          <label class="f st-flex">第一局先發球<select id="voice-first"><option value="me">我方</option><option value="op">對手</option></select></label>
+          <label class="f st-flex">首發<select id="voice-first"><option value="me">我方</option><option value="op">對手</option></select></label>
           <label class="f st-flex">報分順序<select id="voice-order"><option value="server">下一球發球者在前</option><option value="fixed">固定我方在前</option></select></label>
         </div>
         <div id="voice-validation" class="st-stack st-audit" hidden>
-          <b>球桌自動校正</b>
-          <label><input type="checkbox" id="voice-judge"> 辨識右側坐姿裁判手勢</label>
-          <label class="f" id="voice-orientation" hidden>開局我方位置<select id="voice-side"><option value="left">左側（近端）</option><option value="right">右側（遠端）</option></select>僅適用裁判面向左、舉拳示意得分的橫拍影片。手勢須複核。</label>
-          <div class="cap">自動定位藍桌，過濾周邊動作與白點。</div>
+          <b>場地</b>
+          <label><input id="voice-cards" type="checkbox"> 固定鏡位，有白底翻分牌</label>
+          <div class="st-stack" id="voice-cardSetup" hidden>
+            <p class="cap">暫停後，在下圖點選兩個分數的正中間。框住兩個白色分數，排除局數。左牌須對應畫面左側。無聲影片可用。</p>
+            <button class="btn small" id="voice-cardSnap">擷取目前畫面</button>
+            <canvas id="voice-crop" width="960" height="540" aria-label="分牌中心，可用方向鍵微調" tabindex="0"></canvas>
+            <label class="f">兩個分數的總寬度<input type="range" id="voice-cardWidth" min="14" max="160" value="24"></label>
+          </div>
+          <label><input type="checkbox" id="voice-judge"> 右側裁判面向左，舉拳示意得分</label>
+          <label class="f" id="voice-orientation" hidden>開局我方位置<select id="voice-side"><option value="left">左側</option><option value="right">右側</option></select></label>
+
           <details id="voice-camera"><summary>手動指定桌角</summary>
             <p class="cap">適用固定橫拍、近端在左、遠端在右。先暫停在桌面清楚的畫面，按取景，再點選最靠近鏡頭的藍色桌面角落。只校正平移。</p>
             <div class="row"><button class="btn small" id="voice-capture">取目前畫面</button><button class="btn small" id="voice-center">重設位置</button></div>
@@ -597,7 +587,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
             <div class="cap" id="voice-offset" role="status">原始鏡位</div>
           </details>
           <label><input id="voice-blind" type="checkbox"> <b>獨立驗證</b></label>
-          <div class="cap">停用個人樣本及跨場學習。建立草稿後可匯入逐分 JSON 比對。</div>
+          <div class="cap">停用學習紀錄，保留原判供比對。</div>
         </div>
         <div class="row">
           <select id="voice-mode" class="st-flex" aria-label="回合來源"><option>從整支原片找回合</option><option>沿用目前回合時間，重新判分</option></select>
@@ -629,11 +619,11 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <div class="st-between"><b>信心核對</b>
         <select id="st-limit" aria-label="信心門檻"><option value="45">重點 · 低於 45</option><option value="75">精簡 · 低於 75</option><option value="85" selected>標準 · 低於 85</option><option value="93">謹慎 · 低於 93</option></select>
       </div>
-      <div class="cap" id="st-quality"></div>
-      <div id="st-workload" role="status"></div>
-      <div class="cap" id="st-inclusive"></div>
-      <div class="row"><button class="btn small accent" id="st-low">只核對低信心</button><button class="btn small" id="st-full">顯示全部</button></div>
-      <div class="cap">信心分數只供排序。手勢、衝突與改判等仍須核對。</div>
+
+      <div id="st-inclusive" role="status"></div>
+      <div class="cap" id="st-workload"></div>
+      <div class="row"><button class="btn small accent" id="st-low">低信心球</button><button class="btn small" id="st-omitted" hidden>未計分片段</button><button class="btn small" id="st-full">顯示全部</button></div>
+      <details class="evidence"><summary>查看判讀依據</summary><div class="cap" id="st-quality"></div><p class="cap">信心分數只供排序。總核對量包含未配對訊號和未計分片段。</p></details>
       <div id="st-audit" class="st-stack" hidden>
         <b id="st-category"></b>
         <div class="cap" id="st-audit-note"></div>
@@ -650,8 +640,8 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </div>
       <div class="cap" id="st-reason" aria-live="polite"></div>
     </div>
-<details id="voice-skipped" hidden><summary>回放未計分的候選片段</summary><div class="row" id="voice-other"></div></details>
-    <details id="voice-unpaired" hidden><summary>未配對手勢</summary><div class="row" id="voice-unassigned"></div></details>
+<details id="voice-skipped" hidden><summary>未計分片段</summary><div class="row" id="voice-other"></div></details>
+    <details id="voice-unpaired" hidden><summary>未配對的手勢或翻分</summary><div class="row" id="voice-unassigned"></div></details>
     <details id="voice-events" hidden>
       <summary id="voice-eventTitle"></summary>
       <div class="st-stack">
@@ -729,7 +719,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </details>
     </div>
     <div class="card st-stack">
-      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="low">只核對低信心</option><option value="smart">智慧核對順序</option><option value="trace">比分追溯</option><option value="revision">連續判分修正</option><option value="gesture">裁判手勢</option><option value="swing">疑似揮拍</option><option value="gap">預測球路</option><option value="priority">優先核對</option><option value="ball">球路與判分不符</option><option value="fault">疑似失誤</option><option value="serve">發球側不符</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
+      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="low">只核對低信心</option><option value="smart">智慧核對順序</option><option value="trace">比分追溯</option><option value="revision">連續判分修正</option><option value="board">翻分牌</option><option value="gesture">裁判手勢</option><option value="swing">疑似揮拍</option><option value="gap">預測球路</option><option value="priority">優先核對</option><option value="ball">球路與判分不符</option><option value="fault">疑似失誤</option><option value="serve">發球側不符</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
       <div class="cap">＊ 包含暫估及相鄰得分不確定的回合。選一列可直接重聽。</div>
       <div class="st-list" id="st-points"></div>
       <div class="row"><button class="btn small" id="st-csv">下載核對表 CSV</button><button class="btn small" id="st-annot">回到標註</button></div>
@@ -987,22 +977,23 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 
 <dialog id="st-dialog"><div class="st-stack"><h2>本機製作 MP4</h2><progress id="st-progress" max="1" value="0"></progress><div id="st-percent" class="cap"></div><button class="btn" id="st-cancel">取消輸出</button></div></dialog>
 <script src="vendor/mediabunny-1.66.8.min.js"></script>
-<script src="review.js?v=21"></script>
+<script src="review.js?v=22"></script>
 <script src="mp4.js"></script>
-<script src="voice/court.js?v=21"></script>
-<script src="voice/vision.js?v=21"></script>
-<script src="voice/ball.js?v=21"></script>
-<script src="voice/point-ai.js?v=21"></script>
-<script src="voice/mandarin.js?v=21"></script>
-<script src="voice/strike.js?v=21"></script>
-<script src="voice/swing.js?v=21"></script>
-<script src="voice/recovery.js?v=21"></script>
-<script src="voice/trace.js?v=21"></script>
-<script src="voice/score.js?v=21"></script>
-<script src="voice/confidence.js?v=21"></script>
-<script src="voice/validation.js?v=21"></script>
-<script src="voice/panel.js?v=21"></script>
-<script src="studio.js?v=21"></script>
+<script src="voice/court.js?v=22"></script>
+<script src="voice/vision.js?v=22"></script>
+<script src="voice/ball.js?v=22"></script>
+<script src="voice/point-ai.js?v=22"></script>
+<script src="voice/mandarin.js?v=22"></script>
+<script src="voice/strike.js?v=22"></script>
+<script src="voice/swing.js?v=22"></script>
+<script src="voice/recovery.js?v=22"></script>
+<script src="voice/trace.js?v=22"></script>
+<script src="voice/rally.js?v=22"></script>
+<script src="voice/score.js?v=22"></script>
+<script src="voice/confidence.js?v=22"></script>
+<script src="voice/validation.js?v=22"></script>
+<script src="voice/panel.js?v=22"></script>
+<script src="studio.js?v=22"></script>
 <script>
 (() => {
 'use strict';
@@ -1312,6 +1303,7 @@ $('btnUndo').addEventListener('click', () => undo());
 /* -- 本機檔案 -- */
 function loadVideoFile(file){
   if (!file) return;
+  if(document.body.classList.contains('landing')){desk();$('tab-annot').click();$('helpCard').hidden=true;}
   if (video.src) URL.revokeObjectURL(video.src);
   P.kind = 'file'; video.hidden = false;
   video.src = URL.createObjectURL(file);
@@ -1563,19 +1555,31 @@ async function analyzeAudio(file, force){
     drawTimeline(); toast(`音軌分析完成：${rallies.length} 段回合`);
     if (match.td) mergeTdIntoOnsets();
   } catch(e){
-    info.textContent = '這個檔案的音軌無法在瀏覽器內解碼（' + (e && e.message || e) + '）。可改用 tt_rally_onsets.py 產生 onsets.json 匯入。';
-    tl.textContent = '影片就緒。音軌無法分析，拍數需手動輸入。';
+    info.textContent = '音軌無法讀取。可用「自動計分」的完整判讀，以畫面建立草稿。';
+    tl.textContent = '無可用音軌，可用完整判讀。';
   } finally { if (job === audioJob) $('btnReanalyze').disabled = !lastVideoFile; }
 }
 $('btnReanalyze').addEventListener('click', () => analyzeAudio(lastVideoFile, true));
 /* Help is available from the header and the empty player. */
 function showHelp(on){
   $('helpCard').hidden = !on;
-  if (on){ $('tab-annot').click(); requestAnimationFrame(() => { $('helpClose').focus({preventScroll:true}); $('helpCard').scrollIntoView({block:'start'}); }); }
+  if (on){ desk(); $('tab-annot').click(); requestAnimationFrame(() => { $('helpClose').focus({preventScroll:true}); $('helpCard').scrollIntoView({block:'start'}); }); }
 }
-$('quickAI').onclick=()=>$('voice-open').click();
-$('quickStats').onclick=()=>$('tab-analysis').click();
-$('quickMovie').onclick=()=>{ $('tab-studio').click();document.querySelector('[data-step="movie"]').click(); };
+function desk(){
+  document.body.classList.remove('landing');
+  $('drop').hidden=!!P.loaded;
+  requestAnimationFrame(drawTimeline);
+}
+$('home').onclick=()=>{
+  if(exporting||pending||noteTarget!=null||!$('voice-stop').hidden||$('st-dialog').open)return toast('請先完成目前操作。');
+  studio.stop();$('helpCard').hidden=true;if(P.loaded&&!video.paused)video.pause();
+  $('continue').hidden=!P.loaded&&!match.points.length;
+  $('drop').hidden=false;document.body.classList.add('landing');$('pickVideoBtn').focus({preventScroll:true});
+};
+$('continue').onclick=()=>{desk();document.querySelector('.tab[aria-selected=true]').focus();};
+$('library').onclick=()=>{desk();$('tab-data').click();$('tab-data').focus()};
+$('manual').onclick=()=>{desk();$('tab-annot').click();$('voice-open').focus()};
+$('openRecord').onclick=()=>{desk();$('tab-studio').click();$('st-import').click()};
 document.querySelector('.panel-tabs').addEventListener('keydown',event=>{
   const tabs=[...event.currentTarget.querySelectorAll('[role=tab]')],i=tabs.indexOf(event.target);
   const next={ArrowRight:(i+1)%4,ArrowLeft:(i+3)%4,Home:0,End:3}[event.key];
@@ -1583,7 +1587,7 @@ document.querySelector('.panel-tabs').addEventListener('keydown',event=>{
 });
 $('helpClose').addEventListener('click', () => { $('helpCard').hidden = true; $('btnHelp').focus(); });
 $('btnHelp').addEventListener('click', () => showHelp($('helpCard').hidden));
-$('firstTime').addEventListener('click', e => { e.stopPropagation(); showHelp(true); });
+
 $('sensSel').addEventListener('change', () => { if (lastVideoFile) analyzeAudio(lastVideoFile, true); });
 function showRallyControls(on){ ['rallyModeWrap','btnReplay','btnPrevRally','btnNextRally'].forEach(id => $(id).hidden = !on); }
 /* 回合模式＝回合結束自動暫停＋繼續播放跳過空檔（v10 起合成一個開關；舊的 :autopause 設定沿用為初值） */
@@ -1799,6 +1803,7 @@ document.addEventListener('keydown', e => {
   if (!hadText && $('stepText')) e.preventDefault();   // 觸發文字欄的那個鍵本身不要打進去
 });
 function handleKey(e){
+  if(document.body.classList.contains('landing')||e.defaultPrevented||e.target.tagName==='BUTTON'&&(e.code==='Space'||e.code==='Enter'))return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1886,8 +1891,8 @@ function renderStep(){
     ch.append(box);
     pend.append(chip('Esc 取消', false, cancelPending));
   } else if (!pending){
-    $('stepLabel').textContent = '這一分';
-    q.textContent = '誰得分？';
+    $('stepLabel').textContent = '手動記分';
+    q.textContent = '';
     ch.append(choiceBtn('A','我得分', () => startPoint('me')), choiceBtn('L','對手得分', () => startPoint('op')));
     const ap = autoPauseIdx >= 0 ? rallies()[autoPauseIdx] : null;
     if (P.loaded && P.paused && ap && P.time >= ap.end && P.time <= ap.end + 3) pend.append(chip('Space 這球不算（擦網重發），繼續播', false, () => P.toggle()));
@@ -3065,6 +3070,7 @@ document.body.dataset.tab = 'annot';
 fillMeta(); renderAll(); updateKb();
 try { const tab = localStorage.getItem(LS_KEY+':tab'); if (tab && tab !== 'annot') document.querySelector(`.tab[data-tab="${tab}"]`)?.click(); } catch(e){}
 studio.start();
+if(!match.points.length&&!P.loaded){$('continue').hidden=true;document.body.classList.add('landing');}
 })();
 </script>
 

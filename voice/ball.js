@@ -41,7 +41,7 @@ const TableBall=(()=>{
     if(model)for(const p of result)model(p,patch(prev,now,next,p));
     return result;
   }
-  function sampler(model,onFrame,offset,monitor){
+  function sampler(model,onFrame,offset,monitor,side=false){
     const canvas=document.createElement('canvas');
     canvas.width=W;canvas.height=H;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -61,6 +61,7 @@ const TableBall=(()=>{
           let found=0;
           for(let y=H-10;y>130;y--){
             const j=4*(y*W+x);
+            if(side&&rgb[j+2]>76&&rgb[j+2]-rgb[j]>52&&rgb[j+2]-rgb[j+5*W*4+2]>35){found=y+top;break;}
             if(rgb[j+2]-rgb[j]>28&&gray[y*W+x]>87&&gray[(y+5)*W+x]<78){found=y+top;break;}
           }
           line.push(found);
@@ -104,7 +105,12 @@ const TableBall=(()=>{
   }
   function trace(data,r){
     const {frames,edges}=data;
-    const table=court(edges,r.t_end);
+    let table=court(edges,r.t_end);
+    if(data.side){
+      const row=edges.reduce((best,a)=>!best||abs(a[0]-r.t_end)<abs(best[0]-r.t_end)?a:best,null);
+      const ys=row?.[1].filter(y=>y>250);
+      table=ys?.length>=30?{x:data.center||480,y:median(ys),m:0}:null;
+    }
     if(!table)return [];
     const l=r.t_start-.45,h=r.t_end+1.1;
     let a=0,b=frames.length;

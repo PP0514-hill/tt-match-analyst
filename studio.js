@@ -114,7 +114,7 @@ function createStudio(app) {
     if(source() && m.video_fp===videoFp(source())) files.set(m.video_fp,source());
     if(active!==m){
       stop();active=m;index=0;clearComparison();el('prefix').checked=false;
-      el('limit').value=m.voice?.quality&&!m.voice.quality.risky?'45':'85';
+      el('limit').value=m.voice?.quality&&(!m.voice.quality.risky||m.voice.quality.partialSupport)?'45':'85';
       for(const k of ['at','left','right'])el(k).value='';
       el('add').open=false;put('feedback','');el('filter').value='all';put('result','');
       const k=batch.findIndex(x=>x.id===m.id);
@@ -198,6 +198,13 @@ function createStudio(app) {
     auditToken++;auditResult=auditRef=null;
     put('outcome','');el('audit-save').hidden=true;
   }
+  el('omitted').onclick=()=>{
+    const panels=[$('voice-skipped'),$('voice-unpaired')].filter(x=>!x.hidden);
+    for(const panel of panels)panel.open=true;
+    const target=panels[0]?.querySelector('summary');
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:'center'});
+  };
   function triage(rows,checks){
     const audit=current().voice?.audit;
     el('triage').hidden=!audit&&!rows.some(r=>r.auto);
@@ -205,19 +212,22 @@ function createStudio(app) {
     put('next',low()?'下一顆低信心球 ›':'下一筆待核對 ›');
     const quality=current().voice?.quality;
     put('quality',quality?Court.describe(current().voice.court,quality)+'原判 '+quality.n+' 球 · 追蹤到球路 '+quality.seen+' 球 · 發球側符合輪發 '+quality.agree+' / '+quality.clear+' 球。'+
-      (quality.recovered?'已用球路重找回合，請逐球核對。':quality.risky?'訊號不足，全部列入核對。':'')+'未計分 '+(current().voice.skipped?.length||0)+' 段另查。':'');
+      (quality.recovered?'已用球路重找回合，請逐球核對。':quality.partialSupport?'手勢與末拍相符的球可稍後再看。':quality.risky?'訊號不足，全部列入核對。':'')+'未計分 '+(current().voice.skipped?.length||0)+' 段另查。':'');
     const count=total(rows,r=>Confidence.selected(r,limit()));
-    const extra=current().voice?.skipped?.length||0;
-    put('inclusive',extra?'含未計分片段，需看 '+(count+extra)+' / '+(rows.length+extra)+' 段（'+percent(count+extra,rows.length+extra)+'）。':'');
-    put('workload',(count?'優先核對 '+count+' 球（'+percent(count,rows.length)+'）':'目前沒有低信心待核對球')+' · 其餘待核對 '+(checks-count)+' 球'+
-      (checks?'（可先略過 '+percent(checks-count,checks)+'）':''));
-    put('low',low()?'下一顆低信心球':'只核對低信心');
+    const used=new Set(rows.map(p=>p.auto?.gesture?.at));
+    const signs=current().voice?.court?.signals;
+    const extra=(current().voice?.skipped?.length||0)+(Array.isArray(signs)?signs.filter(s=>s&&!used.has(s.at)).length:0);
+    put('inclusive','需核對 '+(count+extra)+' / '+(rows.length+extra)+' 段（'+percent(count+extra,rows.length+extra)+'）');
+    put('workload','優先 '+count+' 球 · 未計分 '+extra+' 段 · 可稍後核對 '+(checks-count)+' 球');
+    el('omitted').hidden=!extra;
+    put('omitted','未計分 '+extra);
+    put('low',low()?'下一顆低信心球':'低信心球');
     el('low').disabled=!count;
     if(!audit?.data)return;
     const data=audit.data;
     put('category','原始判分 · '+(Validation.titles[data.category]||'來源未知'));
     put('audit-note','v'+data.version+' · '+String(data.created).slice(0,10)+' · 模型 '+String(data.model).slice(0,8)+
-      '。未採用本機學習或既有時間。抽樣比對原片，無法辨識所有剪輯或轉檔。請確認我方相同，編輯不影響驗證。');
+      '。已凍結原始判分，修改草稿不影響驗證。');
   }
   async function compare(ref){
     const token=++auditToken,audit=current().voice?.audit;
@@ -232,6 +242,7 @@ function createStudio(app) {
         (certain?'\n未標存疑的參考分 '+certainOk+' / '+certain+' · 待確認 '+(total-certain)+' 分':'\n參考分全數標為存疑，結果只供抽查。')+
         '\n低信心清單 '+low+' / '+n+' 球，可少看 '+(n-low)+' 球（'+percent(n-low,n)+'）。清單內判反 '+fixed+' 球，清單外判反 '+highWrong+' 球。'+
         '\n結束時間 ±2 秒內一對一配對。漏配 '+missing.length+' 球計錯，多出 '+extra+' 球另列。全片略過的 '+audit.data.skipped+' 段另查。'+
+        (!result.partial?'\n含未計分片段需看 '+(low+audit.data.skipped)+' / '+(n+audit.data.skipped)+' 段（'+percent(low+audit.data.skipped,n+audit.data.skipped)+'）。':'')+
         (certain&&!result.partial?'\n若清單內配對成功的誤判全改對，得分方可達 '+percent(ok+fixed,total)+'（模擬）。':''));
       el('audit-save').hidden=false;
     }catch(e){if(token===auditToken){auditRef=null;put('outcome',e.message);}}
@@ -318,7 +329,7 @@ function createStudio(app) {
   }
   el('trail').onchange=draw;
   const serveMismatch=r=>r.check && r.auto?.view?.clear && r.auto.view.left!==r.auto.view.expectedLeft;
-  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,gesture:!!r.auto?.gesture,swing:!!r.auto?.swing,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,board:!!r.auto?.gesture?.board,gesture:!!r.auto?.gesture&&!r.auto.gesture.board,swing:!!r.auto?.swing,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(queue()[0]?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -604,7 +615,7 @@ function createStudio(app) {
     $('voice-box').querySelector('summary').focus({preventScroll:true});
     $('voice-box').scrollIntoView({block:'start'});
   };
-  return {refresh,tick,beforeFlip,
+  return {refresh,tick,beforeFlip,stop,
     tab(name){
       if(name==='studio')choose(step);
       else {stop();canvas.hidden=true;}

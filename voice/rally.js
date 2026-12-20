@@ -1,0 +1,121 @@
+// Join visual evidence on the camera clock. No reference labels or match
+// identifiers are used here. A physical side stays fixed when players swap.
+const Rally=(()=>{
+  const ball=typeof module!=='undefined'?require('./ball.js'):TableBall;
+  const round=t=>+t.toFixed(3);
+  function bursts(data,side=false){
+    const groups=[];
+    if(!data?.frames?.length||!data.edges?.length)return groups;
+    const end=data.frames.at(-1)[0];
+    for(let t=0;t<=end;t+=2){
+      for(const {path,dir} of ball.trace(data,{t_start:t-.5,t_end:t+2})){
+        const a=path[0],z=path.at(-1);
+        if(a.t<t||a.t>=t+2||Math.abs(a.x-z.x)<105)continue;
+        let g=groups.at(-1);
+        if(!g||a.t-g.end>(side?1.12:2.1)){
+          g={begin:a.t,end:z.t,shots:[],turns:0};groups.push(g);
+        }
+        const prev=g.shots.at(-1);
+        if(prev&&prev.dir!==dir)g.turns++;
+        g.shots.push({path,dir});
+        g.end=Math.max(g.end,z.t);
+      }
+    }
+    return groups;
+  }
+  // A gesture may be delayed by retrieving a ball. Align to the last
+  // sustained exchange instead of assuming constant umpire reaction time.
+  function align(cues,groups,board=false){
+    let prev=0;
+    return cues.map(s=>{
+      const delay=board?1.65:.7;
+      const expected=s.at-delay;
+      const options=groups.filter(g=>g.end>prev+.25&&g.begin<s.at&&
+        g.end>s.at-(board?6:5.6)&&g.end<s.at+.25);
+      const merit=g=>Math.min(3,g.turns)*1.1+Math.min(3,g.shots.length)*.3-Math.abs(g.end-expected)*.6;
+      const g=options.sort((a,b)=>merit(b)-merit(a))[0];
+      // In a crowded venue the last return is often occluded. Accept a
+      // detached late trace only with a preceding crossing in the same rally.
+      const crossing=q=>q.shots.some(({path})=>path[0].u*path.at(-1).u<0);
+      const delayed=!board&&g&&!g.turns&&crossing(g)&&groups.some(q=>q.end>prev+.25&&
+        q!==g&&q.end<g.begin&&g.begin-q.end<3&&crossing(q));
+      const usable=g&&(g.turns||delayed||Math.abs(g.end-expected)<1.7);
+      // If the camera loses a rally mid-flight, keep the gesture time as
+      // the upper bound and allow for the unseen return.
+      const tail=!board&&g?.turns&&expected-g.end>2?Math.min(1.6,(expected-g.end)/2):.14;
+      const t_end=round(Math.max(prev+.15,usable?Math.min(s.at-.08,g.end+tail):expected));
+      const t_start=round(Math.max(0,prev?prev+.05:0,usable?Math.min(g.begin-.45,t_end-1):t_end-5));
+      prev=t_end;
+      return {t_start,t_end,group:usable?g:null,signal:{...s,flights:usable?g.shots.length:0,turns:usable?g.turns:0}};
+    });
+  }
+  // Between games the scorer flips multiple cards back to zero.
+  // Require play to have resumed before counting the first flip. Preserve
+  // excluded signals in court.signals for the unpaired review queue.
+  function played(rows){
+    let left=0,right=0,waiting=true;
+    return rows.filter(({signal:s,t_end})=>{
+      if(waiting&&!s.turns&&s.flights<2&&!(s.flights&&s.power>=24))return false;
+      if(t_end<.5&&!s.flights)return false;
+      s.side==='left'?left++:right++;
+      waiting=Math.max(left,right)>=11&&Math.abs(left-right)>=2;
+      if(waiting)left=right=0;
+      return true;
+    });
+  }
+  // Compare both white score cards before and after a flip. Measure the
+  // persistence of the new ink pattern, rejecting hands and full resets.
+  function flips(rows){
+    function average(start,end,k){
+      const a=new Float32Array(144);
+      for(let i=start;i<end;i++)for(let j=0;j<a.length;j++)a[j]+=rows[i][k][j]/(end-start);
+      return a;
+    }
+    function distance(a,b){
+      let sum=0;
+      for(let j=0;j<a.length;j++)sum+=(a[j]-b[j])**2;
+      return Math.sqrt(sum/a.length);
+    }
+    const bright=a=>a.reduce((n,x)=>n+(x>115),0)>=58;
+    const list=[];
+    for(let i=11;i<rows.length-11;i++){
+      if(rows[i+11][0]-rows[i-11][0]>3.5)continue;
+      const diff=[];
+      for(let k=1;k<=2;k++){
+        const a=average(i-11,i-7,k),b=average(i-6,i-3,k),c=average(i+3,i+6,k),d=average(i+7,i+11,k);
+        const noise=Math.max(distance(a,b),distance(c,d));
+        diff.push(bright(d)?distance(a,d)-noise*.7:0);
+      }
+      const high=Math.max(...diff),low=Math.max(0,Math.min(...diff));
+      const power=high-.85*low;
+      if(high<15||power<12||high<1.37*low)continue;
+      const side=diff[0]>diff[1]?'left':'right';
+      const item={at:round(rows[i][0]),side,power:Math.round(power),board:true};
+      const last=list.at(-1);
+      if(!last||item.at-last.at>3.4)list.push(item);
+      else if(item.power>last.power)list[list.length-1]=item;
+    }
+    return list;
+  }
+  function reader({x,y,width}){
+    const canvas=document.createElement('canvas');
+    canvas.width=24;canvas.height=12;
+    const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+    const rows=[];let next=0;
+    return {
+      read(sample){
+        if(sample.timestamp+.001<next)return;
+        next=sample.timestamp+.085;
+        const k=24/width;
+        sample.draw(ctx,12-x*k,6-y*k,960*k,540*k);
+        const pixels=ctx.getImageData(0,0,24,12).data;
+        const left=new Uint8Array(144),right=new Uint8Array(144);
+        for(let i=0;i<288;i++)(i%24<12?left:right)[Math.floor(i/24)*12+i%12]=pixels[4*i+1];
+        rows.push([sample.timestamp,left,right]);
+      },
+      finish(){return flips(rows);}
+    };
+  }
+  return {flips,reader,align,bursts,played};
+})();
+if(typeof module!=='undefined')module.exports=Rally;

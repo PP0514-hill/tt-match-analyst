@@ -269,7 +269,8 @@ const TableVoice=(()=>{
           const sign=opts.signals?.[i];
           if(sign&&!lock){
             const mine=(sign.side==='left')===leftIsMe(p,opts);
-            value+=mine===(w==='me')?6:-6;
+            const weight=sign.board?15:6;
+            value+=mine===(w==='me')?weight:-weight;
           }
           add(p,w,end?0:a,end?0:b,p.gm+(end&&a>b),p.go+(end&&b>a),take+value);
         }
