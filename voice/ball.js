@@ -41,7 +41,7 @@ const TableBall=(()=>{
     if(model)for(const p of result)model(p,patch(prev,now,next,p));
     return result;
   }
-  function sampler(model,onFrame,offset){
+  function sampler(model,onFrame,offset,monitor){
     const canvas=document.createElement('canvas');
     canvas.width=W;canvas.height=H;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -67,7 +67,10 @@ const TableBall=(()=>{
         }
         edges.push([sample.timestamp,line]);
       }
-      if(count>=2)frames.push([+time.toFixed(4),detect(buffers[(count+1)%3],buffers[(count+2)%3],gray,model)]);
+      if(count>=2){
+        const candidates=detect(buffers[(count+1)%3],buffers[(count+2)%3],gray,model);
+        frames.push([+time.toFixed(4),monitor?candidates.filter(monitor.keep):candidates]);
+      }
       count++;time=sample.timestamp;
     }};
   }

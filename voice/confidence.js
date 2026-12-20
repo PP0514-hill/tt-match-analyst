@@ -14,6 +14,7 @@ const Confidence=(()=>{
     if(a.revision)reduce(8,'已調整相鄰得分順序');
     if(p.backtrack)why.push('後續比分衝突');
     if(a.trace)reduce(10,a.trace.reason==='opening'?'換邊後的開局判分不穩':'連續出界，判讀結果有分歧');
+    if(a.gesture)reduce(12,'裁判手勢需回看確認');
     if(a.unfamiliar)reduce(20,'球路或輪發證據不足，建議逐球核對');
     if(a.timeEdited)reduce(25,'已更動回合時間');
     if(a.event)reduce(18,'疑似重發或補入回合');
@@ -73,6 +74,32 @@ const Confidence=(()=>{
         }
       }
     }
+    const poses=opts.court?.signals?.filter(s=>s.at>1);
+    if(opts.judgeSide&&poses?.length){
+      const base=result.points.map(({t_start,t_end})=>({t_start,t_end}));
+      // Only switch timing sources for a weak scene with recurring gestures.
+      // Retain every segment not matched to a cue in the review queue.
+      const replace=!opts.times&&!opts.locks&&poses.length>=4&&poses.length<=300&&
+        poses.length>=base.length*.65&&(rescue||result.skipped.length>base.length*.5||trace.quality(result.points,result.skipped.length).risky);
+      const times=replace?poses.map(s=>({t_end:+(s.at-.7).toFixed(3)})):base;
+      const signals=times.map(()=>null);
+      for(const s of poses){
+        let j=-1,d=2.1;
+        times.forEach((r,i)=>{
+          const delta=Math.abs(s.at-.7-r.t_end);
+          if(delta<d&&!signals[i]){j=i;d=delta;}
+        });
+        if(j>=0)signals[j]=s;
+      }
+      if(signals.some(Boolean)){
+        const trial=decode(raw,{...opts,times,signals});
+        trial.skipped=replace?[...base,...result.skipped].filter(r=>!times.some(t=>Math.abs(t.t_end-r.t_end)<=2))
+          .sort((a,b)=>a.t_end-b.t_end):result.skipped;
+        trial.candidates=trial.skipped.length+times.length;
+        result=trial;
+        if(replace)opts.gestureTiming=true;
+      }
+    }
     if(opts.swing&&result.points.length){
       const times=result.points.map(({t_start,t_end})=>({t_start,t_end}));
       const common={...opts,times,swing:null};
@@ -85,7 +112,8 @@ const Confidence=(()=>{
     if(opts.swing&&opts.trace){
       trace.mark(result.points,opts.locks);
       result.quality=trace.quality(result.points,result.skipped.length);
-      if(rescue||opts.recovered)Object.assign(result.quality,{risky:true,recovered:true});
+      if(opts.judgeSide)Object.assign(result.quality,{risky:true,gestureTiming:!!opts.gestureTiming,gestures:result.points.filter(p=>p.auto.gesture).length});
+      if(!opts.gestureTiming&&(rescue||opts.recovered))Object.assign(result.quality,{risky:true,recovered:true});
       for(const p of result.points){
         if(opts.offset&&p.auto.ball)Object.assign(p.auto.ball,{dx:opts.offset.x,dy:opts.offset.y});
         if(result.quality.risky)p.auto.unfamiliar=true;
@@ -99,7 +127,7 @@ const Confidence=(()=>{
     if(!r.check)return false;
     if(!r.auto||r.backtrack)return true;
     const score=rate(r).score;
-    return score<limit||!!r.auto.trace||!!r.auto.unfamiliar||!!r.auto.timeEdited||!!r.auto.revision||!!r.auto.event;
+    return score<limit||!!r.auto.gesture||!!r.auto.trace||!!r.auto.unfamiliar||!!r.auto.timeEdited||!!r.auto.revision||!!r.auto.event;
   }
   function queue(rows,limit){
     return rows.filter(r=>selected(r,limit)).sort((a,b)=>

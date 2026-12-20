@@ -30,8 +30,8 @@ const Validation=(()=>{
   const titles={training:'訓練片重測',development:'開發片重測',local:'本機有學習紀錄',candidate:'新片候選，請確認未曾用於訓練或調整規則',unknown:'辨識檔未提供來源清單'};
   async function freeze(meta,result){
     const rows=result.points.map(p=>({t:p.t_end,w:p.winner,c:p.auto.confidence,
-      force:!!(p.auto.revision||p.auto.event||p.auto.trace||p.auto.unfamiliar),game:p.review.game,a:p.review.a,b:p.review.b}));
-    const data={...meta,version:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length};
+      force:!!(p.auto.gesture||p.auto.revision||p.auto.event||p.auto.trace||p.auto.unfamiliar),game:p.review.game,a:p.review.a,b:p.review.b}));
+    const data={...meta,version:meta.court?21:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length};
     return {data,checksum:await hash(utf(JSON.stringify(data)))};
   }
   function reference(data,ref,partial){
@@ -60,7 +60,7 @@ const Validation=(()=>{
   }
   async function compare(audit,ref,limit=85,partial=false){
     const data=audit?.data;
-    if(!data||![19,20].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
+    if(!data||![19,20,21].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
       throw Error('原始判分紀錄不完整，請重新驗證。');
     const truth=reference(data,ref,partial),edges=[];
     // For a marked prefix only, score predictions up to the last labelled

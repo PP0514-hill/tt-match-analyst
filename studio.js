@@ -19,7 +19,7 @@ function createStudio(app) {
   const stem=()=>app.slugify(describe(current())) || '復盤';
   const nOf=r=>r.game+' 局 · '+r.no+' 分';
   const after=r=>r.after_me+'–'+r.after_op;
-  const warn=()=>app.busy() && (toast('請先在標註頁完成或取消編輯。'),true);
+  const warn=()=>app.busy() && (toast('請先在記分頁完成或取消編輯。'),true);
 
   // A session keeps file handles only in memory. The app's normal library
   // remains the source for previously saved edits.
@@ -69,7 +69,7 @@ function createStudio(app) {
       }
       refresh();
       if(movies.some(f=>!group().some(m=>bound(m)===f)))
-        error('部分影片與紀錄中的原始檔名或大小不符。請選原片，或在「標註」更換影片並確認配對。');
+        error('部分影片與紀錄中的原始檔名或大小不符。請選原片，或在「記分」更換影片並確認配對。');
     } catch(e) {error(e.message);}
   }
   el('files').onchange=e=>{
@@ -133,7 +133,7 @@ function createStudio(app) {
     }
     put('media',app.sample()?'範例資料 · 載入逐分 JSON 和原始影片，可一次選多場。':
       ready()?'已配對 · '+source().name+'　｜　本機處理':
-      '可同時選取逐分 JSON 和原片。'+(m.video?'請載入 '+m.video:'新比賽先到「標註」記分。'));
+      '可同時選取逐分 JSON 和原片。'+(m.video?'請載入 '+m.video:'新比賽先到「記分」記分。'));
     error(info.error||info.timing);
     if(step==='check')renderCheck();
     if(step==='summary')report();
@@ -204,9 +204,11 @@ function createStudio(app) {
     el('audit').hidden=!audit?.data;
     put('next',low()?'下一顆低信心球 ›':'下一筆待核對 ›');
     const quality=current().voice?.quality;
-    put('quality',quality?'原判 '+quality.n+' 球 · 追蹤到球路 '+quality.seen+' 球 · 發球側符合輪發 '+quality.agree+' / '+quality.clear+' 球。'+
+    put('quality',quality?Court.describe(current().voice.court,quality)+'原判 '+quality.n+' 球 · 追蹤到球路 '+quality.seen+' 球 · 發球側符合輪發 '+quality.agree+' / '+quality.clear+' 球。'+
       (quality.recovered?'已用球路重找回合，請逐球核對。':quality.risky?'訊號不足，全部列入核對。':'')+'未計分 '+(current().voice.skipped?.length||0)+' 段另查。':'');
     const count=total(rows,r=>Confidence.selected(r,limit()));
+    const extra=current().voice?.skipped?.length||0;
+    put('inclusive',extra?'含未計分片段，需看 '+(count+extra)+' / '+(rows.length+extra)+' 段（'+percent(count+extra,rows.length+extra)+'）。':'');
     put('workload',(count?'優先核對 '+count+' 球（'+percent(count,rows.length)+'）':'目前沒有低信心待核對球')+' · 其餘待核對 '+(checks-count)+' 球'+
       (checks?'（可先略過 '+percent(checks-count,checks)+'）':''));
     put('low',low()?'下一顆低信心球':'只核對低信心');
@@ -316,7 +318,7 @@ function createStudio(app) {
   }
   el('trail').onchange=draw;
   const serveMismatch=r=>r.check && r.auto?.view?.clear && r.auto.view.left!==r.auto.view.expectedLeft;
-  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,swing:!!r.auto?.swing,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,gesture:!!r.auto?.gesture,swing:!!r.auto?.swing,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(queue()[0]?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -328,7 +330,7 @@ function createStudio(app) {
     put('guide','在回合結束時記下時間，聽到報分後暫停。依 '+names[0]+'、'+names[1]+' 的順序填寫，系統會依比分判斷得分方。');
     el('head').innerHTML='<div class="st-between"><b>'+esc(names[0])+'　'+d.gm+' – '+d.go+'　'+esc(names[1])+'</b><span class="cap">'+n+' 分</span></div>'+
       '<div class="st-meter"><i style="width:'+(n?100*(n-checks)/n:0)+'%"></i></div>'+
-      '<div class="cap">'+(n?'<em>報分 '+total(rows,x=>x.status==='報分')+'</em>　暫估 '+total(rows,x=>x.status==='暫估')+'　試判 '+total(rows,x=>x.status==='試判')+'　待核對 '+checks+'（含 '+conflicts+' 筆衝突）':'展開上方自動計分，或到「標註」記分。')+'</div>';
+      '<div class="cap">'+(n?'<em>報分 '+total(rows,x=>x.status==='報分')+'</em>　暫估 '+total(rows,x=>x.status==='暫估')+'　試判 '+total(rows,x=>x.status==='試判')+'　待核對 '+checks+'（含 '+conflicts+' 筆衝突）':'展開上方自動計分，或到「記分」記分。')+'</div>';
     const sorted=queue();
     triage(rows,checks);
     el('assist').hidden=low()||!checks||!rows.some(x=>x.auto);
@@ -436,7 +438,7 @@ function createStudio(app) {
         if(p.auto){
           voice.learn(p,true);
           p.auto.timeEdited=true;
-          delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
+          delete p.auto.gesture;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
         }
         delete p.ball;
       }
@@ -599,6 +601,8 @@ function createStudio(app) {
   const voice=voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit});
   $('voice-open').onclick=()=>{
     $('tab-studio').click();choose('check');$('voice-box').open=true;
+    $('voice-box').querySelector('summary').focus({preventScroll:true});
+    $('voice-box').scrollIntoView({block:'start'});
   };
   return {refresh,tick,beforeFlip,
     tab(name){
