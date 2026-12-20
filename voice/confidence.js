@@ -1,7 +1,8 @@
 // Review priority, not a calibrated probability. No reference labels enter
 // the decision or the queue. Keep the winner and its evidence unchanged.
 const Confidence=(()=>{
-  const modes=[75,85,93],defaultLimit=85;
+  const trace=typeof module!=='undefined'?require('./trace.js'):ScoreTrace;
+  const modes=[45,75,85,93],defaultLimit=85;
   function rate(p){
     const a=p.auto;
     if(!a)return null;
@@ -11,6 +12,9 @@ const Confidence=(()=>{
     if(value<80)why.push('兩種得分順序支持度接近');
     if(Number.isFinite(a.dissent)&&a.dissent>0)reduce(8*Math.min(3,a.dissent),'改變判讀方式後結果不一致');
     if(a.revision)reduce(8,'已調整相鄰得分順序');
+    if(p.backtrack)why.push('後續比分衝突');
+    if(a.trace)reduce(10,a.trace.reason==='opening'?'換邊後的開局判分不穩':'連續出界，判讀結果有分歧');
+    if(a.unfamiliar)reduce(20,'球路或輪發證據不足，建議逐球核對');
     if(a.timeEdited)reduce(25,'已更動回合時間');
     if(a.event)reduce(18,'疑似重發或補入回合');
     if(a.view?.clear&&a.view.left!==a.view.expectedLeft)reduce(14,'發球位置與輪發不符');
@@ -46,7 +50,29 @@ const Confidence=(()=>{
     };
     const opts={...options,zh:memo(options.zh)};
     if(opts.clear)opts.clear={...opts.clear,call:memo(opts.clear.call)};
-    const result=decode(raw,opts),variants=[];
+    let result=decode(raw,opts);
+    const variants=[];
+    let rescue=false;
+    if(opts.swing&&opts.trace&&!opts.times&&!opts.locks&&opts.ball&&opts.vision&&
+       result.skipped.length>result.points.length){
+      const spans=[...result.points,...result.skipped].sort((a,b)=>a.t_start-b.t_start);
+      const times=trace.recover(opts.ball,opts.vision,spans);
+      if(times.length>result.points.length&&times.length<=300){
+        // A fallback is a review draft. Do not infer that omitted candidates
+        // are lets, and retain them for inspection. Never drop manual locks.
+        let trial;
+        try{trial=decode(raw,{...opts,times});}
+        catch(error){
+          if(!error.message.includes('比分與回合順序不符'))throw error;
+        }
+        if(trial){
+          trial.skipped=spans.filter(s=>!times.some(t=>s.t_end>=t.t_start-.5&&s.t_start<=t.t_end+.5))
+            .map(({t_start,t_end,event})=>({t_start,t_end,event:event||'other'}));
+          trial.candidates=trial.skipped.length+times.length;
+          result=trial;rescue=true;
+        }
+      }
+    }
     if(opts.swing&&result.points.length){
       const times=result.points.map(({t_start,t_end})=>({t_start,t_end}));
       const common={...opts,times,swing:null};
@@ -56,14 +82,24 @@ const Confidence=(()=>{
       }
     }
     annotate(result.points,variants);
+    if(opts.swing&&opts.trace){
+      trace.mark(result.points,opts.locks);
+      result.quality=trace.quality(result.points,result.skipped.length);
+      if(rescue||opts.recovered)Object.assign(result.quality,{risky:true,recovered:true});
+      for(const p of result.points){
+        if(opts.offset&&p.auto.ball)Object.assign(p.auto.ball,{dx:opts.offset.x,dy:opts.offset.y});
+        if(result.quality.risky)p.auto.unfamiliar=true;
+        p.auto.confidence=rate(p).score;
+      }
+    }
     return result;
   }
   function selected(r,limit=defaultLimit){
     if(r.conflict)return true;
     if(!r.check)return false;
-    if(!r.auto)return true;
+    if(!r.auto||r.backtrack)return true;
     const score=rate(r).score;
-    return score<limit||!!r.auto.timeEdited||!!r.auto.revision||!!r.auto.event;
+    return score<limit||!!r.auto.trace||!!r.auto.unfamiliar||!!r.auto.timeEdited||!!r.auto.revision||!!r.auto.event;
   }
   function queue(rows,limit){
     return rows.filter(r=>selected(r,limit)).sort((a,b)=>

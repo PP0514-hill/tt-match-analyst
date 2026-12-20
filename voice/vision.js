@@ -2,7 +2,7 @@
 // Keep only motion and dark-pixel occupancy in a coarse 8 x 5 grid at 10 Hz.
 const TableVision=(()=>{
   const width=160,height=90,channels=80;
-  async function extract(file,signal,progress,ball){
+  async function extract(file,signal,progress,ball,offset){
     const B=window.Mediabunny;
     if(!window.VideoDecoder||!B)throw Error('影像判讀需要桌面 Chrome，可切換成聲音模式。');
     const input=new B.Input({source:new B.BlobSource(file),formats:B.ALL_FORMATS});
@@ -22,7 +22,7 @@ const TableVision=(()=>{
           signal.throwIfAborted();
           ball?.read(sample);
           if(sample.timestamp+.001<t/10||t*channels>=output.length)continue;
-          sample.draw(ctx,0,0,width,height);
+          sample.draw(ctx,(offset?.x||0)/6,(offset?.y||0)/6,width,height);
           const pixels=ctx.getImageData(0,0,width,height).data;
           const row=new Float32Array(channels);
           for(let y=30;y<90;y++){

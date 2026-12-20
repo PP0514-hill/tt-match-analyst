@@ -41,7 +41,7 @@ const TableBall=(()=>{
     if(model)for(const p of result)model(p,patch(prev,now,next,p));
     return result;
   }
-  function sampler(model,onFrame){
+  function sampler(model,onFrame,offset){
     const canvas=document.createElement('canvas');
     canvas.width=W;canvas.height=H;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -50,7 +50,7 @@ const TableBall=(()=>{
     let count=0,time=0;
     return {frames,edges,read(sample){
       if(sample.timestamp<time+.021&&count)return;
-      sample.draw(ctx,0,-top,W,540);
+      sample.draw(ctx,offset?.x||0,(offset?.y||0)-top,W,540);
       const rgb=ctx.getImageData(0,0,W,H).data;
       const gray=buffers[count%3];
       for(let i=0;i<gray.length;i++)gray[i]=rgb[i*4+1];
@@ -258,6 +258,7 @@ const TableBall=(()=>{
     if(!Array.isArray(ball.paths)||!Array.isArray(ball.landings))return;
     ctx.save();
     ctx.scale(width/960,height/540);
+    if(Number.isFinite(ball.dx)&&Number.isFinite(ball.dy))ctx.translate(-ball.dx,-ball.dy);
     ctx.lineCap='round';ctx.lineJoin='round';
     ctx.shadowBlur=3;ctx.shadowColor='#001821';
     for(const path of ball.paths){

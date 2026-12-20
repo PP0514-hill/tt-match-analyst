@@ -30,11 +30,11 @@ const Validation=(()=>{
   const titles={training:'訓練片重測',development:'開發片重測',local:'本機有學習紀錄',candidate:'新片候選，請確認未曾用於訓練或調整規則',unknown:'辨識檔未提供來源清單'};
   async function freeze(meta,result){
     const rows=result.points.map(p=>({t:p.t_end,w:p.winner,c:p.auto.confidence,
-      force:!!(p.auto.revision||p.auto.event),game:p.review.game,a:p.review.a,b:p.review.b}));
-    const data={...meta,version:19,created:new Date().toISOString(),rows,skipped:result.skipped.length};
+      force:!!(p.auto.revision||p.auto.event||p.auto.trace||p.auto.unfamiliar),game:p.review.game,a:p.review.a,b:p.review.b}));
+    const data={...meta,version:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length};
     return {data,checksum:await hash(utf(JSON.stringify(data)))};
   }
-  function reference(data,ref){
+  function reference(data,ref,partial){
     const m=ref?.meta;
     if(!data.fp||data.fp!==ref?.video_fp)throw Error('請選取相同原片的逐分 JSON（檔名與大小須相同）。');
     if(!m||m.first_server!==data.first_server||+m.best_of!==data.best_of||+m.game_to!==11||
@@ -54,15 +54,18 @@ const Validation=(()=>{
         throw Error('參考檔第 '+(i+1)+' 分與累計比分不符。');
       const row={t:last,w:p.winner,game,a,b,uncertain:!!p.unsure||e?.kind==='estimate'};
       if(Math.max(a,b)>=11&&Math.abs(a-b)>=2){a>b?gm++:go++;a=b=0;}
-      if(i===ref.points.length-1&&!done())throw Error('參考檔尚未完賽。');
+      if(!partial&&i===ref.points.length-1&&!done())throw Error('參考檔尚未完賽。');
       return row;
     });
   }
-  async function compare(audit,ref,limit=85){
+  async function compare(audit,ref,limit=85,partial=false){
     const data=audit?.data;
-    if(!data||data.version!==19||await hash(utf(JSON.stringify(data)))!==audit.checksum)
+    if(!data||![19,20].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
       throw Error('原始判分紀錄不完整，請重新驗證。');
-    const truth=reference(data,ref),pred=data.rows,edges=[];
+    const truth=reference(data,ref,partial),edges=[];
+    // For a marked prefix only, score predictions up to the last labelled
+    // end plus tolerance. A prefix result is never promoted to a full match.
+    const pred=partial?data.rows.filter(p=>p.t<=truth.at(-1).t+2):data.rows;
     // Closest end time first, stable ties by reference then prediction.
     for(const [j,r] of truth.entries())for(const [i,p] of pred.entries()){
       const delta=Math.abs(r.t-p.t);
@@ -80,7 +83,7 @@ const Validation=(()=>{
     const count=f=>list.filter(f).length;
     const ok=count(x=>x.ok),low=count(x=>x.low),fixed=count(x=>x.low&&x.r&&!x.ok);
     const certain=truth.filter(r=>!r.uncertain).length;
-    return {list,missing,total:truth.length,n:pred.length,extra:pred.length-matches.size,
+    return {list,missing,partial,total:truth.length,n:pred.length,extra:pred.length-matches.size,
       ok,low,fixed,highWrong:count(x=>!x.low&&x.r&&!x.ok),certain,certainOk:count(x=>x.ok&&!x.r.uncertain),
       scoreOk:count(({p,r})=>r&&p.game===r.game&&p.a===r.a&&p.b===r.b)};
   }

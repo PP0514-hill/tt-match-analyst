@@ -90,3 +90,7 @@ body[data-tab=studio] #btnUndo{display:none}
 #st-audit{border-top:1px solid #c5dfd9;padding-top:12px;gap:7px}
 #st-compare{justify-self:start}
 #st-outcome:empty,#st-confidence:empty{display:none}
+#voice-preview{width:100%;height:auto;cursor:crosshair;border-radius:8px;margin-top:8px}
+#voice-camera summary{cursor:pointer;font-size:14px}
+#st-quality:empty{display:none}
+#st-path{font-variant-numeric:tabular-nums}

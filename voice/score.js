@@ -1,6 +1,7 @@
 // Inputs are 50 Hz acoustic features, optional 10 Hz court motion, match rules and,
 // optionally, rally boundaries. No winner, score, or call time is read.
 const TableVoice=(()=>{
+  const trace=typeof module!=='undefined'?require('./trace.js'):ScoreTrace;
   const recovery=typeof module!=='undefined'?require('./recovery.js'):Recovery;
   const strike=typeof module!=='undefined'?require('./strike.js'):Strike;
   const ai=typeof module!=='undefined'?require('./point-ai.js'):PointAI;
@@ -198,6 +199,7 @@ const TableVoice=(()=>{
         const delay=a.at-r.t_end;
         const plausible=delay>.8&&a.at<until-.45&&delay<8;
         a.level=Math.min(1,(a.level+(b.level-a.level)*f)*(plausible?1.15:.6));
+        a.original=a.call?.scores;
         a.call=b.call;
         a.cleanAt=b.at;
       }
@@ -317,6 +319,7 @@ const TableVoice=(()=>{
     for(let i=1;i<checks.length;i++){
       if(recovery.exchange(checks[i-1],checks[i],opts.best_of))i++;
     }
+    if(opts.trace)trace.reconcile(checks,opts.best_of);
     return {points:points.reverse(),skipped:skipped.reverse(),candidates:rs.length};
   }
   return {decode,rallies,servingLeft};
