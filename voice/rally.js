@@ -53,6 +53,43 @@ const Rally=(()=>{
   // Between games the scorer flips multiple cards back to zero.
   // Require play to have resumed before counting the first flip. Preserve
   // excluded signals in court.signals for the unpaired review queue.
+  // Fixed side camera with no scoring device. A short reversal near the
+  // same baseline is usually one fragmented flight, not a new rally.
+  function standalone(groups,surface){
+    const rallies=[],skipped=[],times=[],ends=[];
+    for(const g of groups){
+      const tail=rallies.at(-1);
+      if(tail&&g.begin-tail.end<1.85&&tail.shots.at(-1).dir!==g.shots[0].dir){
+        tail.shots.push(...g.shots);tail.end=g.end;tail.turns+=1+g.turns;
+      }else rallies.push({...g,shots:g.shots.slice()});
+    }
+    for(const g of rallies){
+      const last=g.shots.at(-1),path=last.path,z=path.at(-1),prev=path.at(-2);
+      const dir=last.dir,dist=z.u*dir,extent=surface?.half||245,depth=surface?.depth||76;
+      const range={t_start:round(Math.max(0,g.begin-.38)),t_end:round(g.end)};
+      if(!g.turns&&g.shots.length<3){
+        skipped.push({...range,event:'missing'});continue;
+      }
+      // Table contact needs three observed points. A predicted position or
+      // a long gap cannot by itself establish a bounce or an out.
+      let bounce=false;
+      for(let i=1;i+1<path.length;i++){
+        const a=path[i-1],p=path[i],b=path[i+1];
+        if(p.u*dir<6||p.u*dir>extent+4||p.v< -depth-9||p.v>6||b.t-a.t>.089)continue;
+        if(p.y-a.y>1&&b.y-p.y< -1&&2*p.y-a.y-b.y>=7)bounce=true;
+      }
+      const dy=z.y-prev.y;
+      const net=dist<.14*extent&&dist>-.5*extent&&z.v> -depth-18;
+      const out=!bounce&&dist>.64*extent&&dy>1&&
+        (z.v>=-depth*.42||dist>extent*1.13);
+      const from=dir===1?'left':'right',to=dir===1?'right':'left';
+      const reason=bounce?'bounce':net?'net':out?'long':'unknown';
+      ends.push({side:net||out?to:from,reason,at:g.end,turns:g.turns,
+        strong:!!surface&&path.length>=5&&g.turns>=2&&(bounce||out&&dist>extent||net&&Math.abs(dist)<32)});
+      times.push(range);
+    }
+    return {times,ends,skipped};
+  }
   function played(rows){
     let left=0,right=0,waiting=true;
     return rows.filter(({signal:s,t_end})=>{
@@ -117,6 +154,6 @@ const Rally=(()=>{
       finish(){return flips(rows);}
     };
   }
-  return {flips,reader,align,bursts,played};
+  return {standalone,flips,reader,align,bursts,played};
 })();
 if(typeof module!=='undefined')module.exports=Rally;

@@ -53,9 +53,13 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
     card.y+=(e.key==='ArrowDown')-(e.key==='ArrowUp');drawCard();
   };
   ui('cardWidth').oninput=()=>{if(card&&!job){card.width=+ui('cardWidth').value;drawCard();}};
-  for(const id of ['cards','judge'])ui(id).addEventListener('change',()=>{
-    if(ui(id).checked)ui(id==='cards'?'judge':'cards').checked=false;
-    ui('orientation').hidden=!ui('judge').checked&&!ui('cards').checked;
+  for(const id of ['cards','judge','profileSide','multi'])ui(id).addEventListener('change',()=>{
+    if(ui(id).checked){
+      for(const name of ['cards','judge','profileSide','multi'])
+        if(id!==name&&!(['multi','judge'].includes(id)&&['multi','judge'].includes(name)))ui(name).checked=false;
+      if(id==='judge')ui('multi').checked=true;
+    }else if(id==='multi')ui('judge').checked=false;
+    ui('orientation').hidden=!ui('profileSide').checked&&!ui('judge').checked&&!ui('cards').checked;
     ui('cardSetup').hidden=!ui('cards').checked;
     if(!ui('cardSetup').hidden)ui('cardSnap').click();
   });
@@ -156,11 +160,11 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
   function updateTip(){
     lock();
     counts();
-    const view=ui('cards').checked?'翻分牌':ui('judge').checked?'裁判手勢':'一般斜拍';
+    const view=ui('profileSide').checked?'無分牌側拍':ui('judge').checked?'多桌斜拍與裁判手勢':ui('multi').checked?'多桌斜拍':ui('cards').checked?'翻分牌':'一般斜拍';
     const detector=hasVenueModel&&view!=='一般斜拍'?'跨場地模型':'原鏡位模型';
     ui('tip').textContent=ui('engine').value==='action'?
       view+' · '+detector+'。'+(
-      ui('cards').checked?'請確認左牌對應左側球員，換局時需特別核對。':'固定橫拍，近端在左、遠端在右。'):
+      ui('profileSide').checked?'僅依末拍試判，未辨識的短球請另查。':ui('multi').checked?'追蹤前景球桌，排除鄰桌亮點與動作。':ui('cards').checked?'請確認左牌對應左側球員，換局時需特別核對。':'固定橫拍，近端在左、遠端在右。'):
       enhanced()?
       '建議固定橫拍，白球藍桌、近左遠右。會比對原音、降噪人聲與末拍，耗時較長。多人重疊仍可能聽錯。':
       ui('engine').value==='zh'?
@@ -197,7 +201,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
     catch{say('瀏覽器無法移除儲存的辨識檔。');}
   };
   function running(on){
-    for(const id of ['pose','cards','cardSnap','cardWidth','judge','side','capture','center','blind','pick','forget','run','first','order','mode','engine','speaker','learn','clear','train'])ui(id).disabled=on;
+    for(const id of ['pose','cards','cardSnap','cardWidth','judge','multi','profileSide','side','capture','center','blind','pick','forget','run','first','order','mode','engine','speaker','learn','clear','train'])ui(id).disabled=on;
     lock();
     ui('stop').hidden=ui('progress').hidden=!on;
   }
@@ -206,7 +210,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
     candidate=null;ui('apply').hidden=true;
   }
   ui('stop').onclick=()=>{reset();say('已取消，原有逐分紀錄未變更。');};
-  for(const id of ['pose','first','order','mode','engine','blind','cards','judge','side'])ui(id).onchange=()=>{
+  for(const id of ['pose','first','order','mode','engine','blind','cards','judge','multi','profileSide','side'])ui(id).onchange=()=>{
     updateTip();
     if(candidate){reset();say('設定已變更，請重新辨識。');}
   };
@@ -227,13 +231,14 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
     const isolated=blind();
     if(!training&&ui('engine').value==='action'){
       opts.trace=true;
-      if(ui('judge').checked||ui('cards').checked)opts.judgeSide=ui('side').value;
+      opts.profileSide=ui('profileSide').checked;opts.multi=ui('multi').checked;
+      if(opts.profileSide||ui('judge').checked||ui('cards').checked)opts.judgeSide=ui('side').value;
       if(ui('cards').checked){
         if(!card||card.x<card.width/2||card.x>960-card.width/2||card.y<card.width/4||card.y>540-card.width/4)
           return say('請先擷取畫面，點選兩個分數的中間。');
         opts.card={...card};
       }
-      if(!opts.card&&calibratedFile===file&&offset)opts.offset=offset;
+      if(!opts.profileSide&&!opts.card&&calibratedFile===file&&offset)opts.offset=offset;
     }
     if(training&&(isolated||m.voice?.audit))return say('驗證草稿不參與學習。');
     const enhance=enhanced();
@@ -314,18 +319,18 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
           // The motion and terminal models for the original oblique view
           // were fitted to the original detector's score distribution.
           // Use the cross-venue head only on explicitly selected new views.
-          const extra=record.weights&&opts.judgeSide?PointAI.detector(record.weights):null;
+          const extra=record.weights&&(opts.judgeSide||opts.multi)?PointAI.detector(record.weights):null;
           if(!extra)delete opts.objects.detector;
-          opts.objects.view=cards?'side':opts.judgeSide?'arena':'oblique';
+          opts.objects.view=(cards||opts.profileSide)?'side':opts.multi?'arena':'oblique';
           const local=!isolated&&ui('learn').checked?venues.get(await Validation.fingerprint(file)):null;
           if(job!==task)return;
           opts.objects.sites=local?.sites||0;
-          detector=VenueBall.combine(detector,extra,local,!!cards,opts.objects);
+          detector=VenueBall.combine(detector,extra,local,!!cards||opts.profileSide,opts.objects);
         }
-        const monitor=cards?{read:cards.read,keep:()=>true,motion:()=>true,
+        const monitor=opts.profileSide?{read(){},keep:()=>true,motion:()=>true,finish:()=>({mode:'side',signals:[]})}:cards?{read:cards.read,keep:()=>true,motion:()=>true,
           finish:()=>({mode:'board',judge:false,signals:cards.finish()})}:
-          opts.trace?Court.monitor(opts.offset,manual,!!opts.judgeSide):null;
-        const sampler=tracking?TableBall.sampler(detector,capture,opts.offset,monitor,!!cards):null;
+          opts.trace?Court.monitor(opts.offset,manual,!!opts.judgeSide,opts.multi):null;
+        const sampler=tracking?TableBall.sampler(detector,capture,opts.offset,monitor,!!cards||opts.profileSide,opts.profileSide):null;
         grid=await TableVision.extract(file,task.controller.signal,fraction=>{
           if(job!==task)return;
           ui('progress').value=1+fraction*39;
@@ -333,7 +338,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
         },sampler,opts.offset,monitor);
         if(monitor){
           opts.court=monitor.finish();
-          if(auditMeta)Object.assign(auditMeta,{court:opts.court,offset:opts.offset,silent:opts.silent,stage:13});
+          if(auditMeta)Object.assign(auditMeta,{court:opts.court,offset:opts.offset,silent:opts.silent,stage:14});
         }
         if(job!==task)return;
         if(motion){
@@ -343,11 +348,12 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
           if(auditMeta)auditMeta.shifts=opts.shifts;
           motion.length=0;
         }
-        if(sampler)opts.ball={frames:sampler.frames,edges:sampler.edges,side:!!cards,center:opts.card?.x};
+        if(sampler)opts.ball={frames:sampler.frames,edges:sampler.edges,fast:opts.trace,side:!!cards||opts.profileSide,center:opts.card?.x};
+        if(opts.profileSide)opts.ball.surface=opts.court.surface=sampler.table();
         if(cards&&opts.court.signals.length===0)throw Error('找不到翻分，請檢查框選位置及白色分牌。');
       }
       say(opts.silent?'無可用音軌，正在分析畫面。':'正在載入辨識引擎，首次約需下載 30 MB。');
-      const worker=task.worker=opts.silent?{terminate(){}}:new Worker('voice/recognize.js?v=23');
+      const worker=task.worker=opts.silent?{terminate(){}}:new Worker('voice/recognize.js?v=24');
       worker.onerror=()=>fail(Error('無法啟動本機引擎，請從正式網站用桌面 Chrome 重試。'));
       worker.onmessage=async({data})=>{
         if(job!==task)return;
@@ -395,7 +401,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
           }
           const result=Confidence.evaluate(TableVoice.decode,data.raw,opts);
           const n=result.points.length;
-          if(!n)throw Error(opts.card?'找不到與球路相符的翻分，請檢查框選位置。':'沒有辨識出回合。');
+          if(!n&&!result.skipped.length)throw Error(opts.card?'找不到與球路相符的翻分，請檢查框選位置。':'沒有辨識出回合。');
           if(opts.trace&&ui('pose').checked){
             const phase='分析骨架與揮拍';
             say(phase+'…');
@@ -408,7 +414,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
               throw Error('骨架模型未完成，請重新整理，或取消勾選「骨架與揮拍」再試。'+error.message);
             }
             if(job!==task)return;
-            for(const p of result.points)p.auto.confidence=Confidence.rate(p).score;
+            Confidence.sequence(result.points);
             if(auditMeta)auditMeta.pose=opts.pose;
           }
           const heardCount=result.points.filter(p=>p.auto.heard).length;
@@ -452,7 +458,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
     const m=current();
     lock();
     if(judgeFile!==source()){
-      judgeFile=source();card=null;ui('cards').checked=false;ui('cardSetup').hidden=true;ui('judge').checked=false;ui('orientation').hidden=true;updateTip();
+      judgeFile=source();card=null;ui('cards').checked=false;ui('cardSetup').hidden=true;ui('judge').checked=ui('multi').checked=ui('profileSide').checked=false;ui('orientation').hidden=true;updateTip();
     }
     if(calibratedFile&&calibratedFile!==source()){
       still=offset=calibratedFile=null;ui('preview').hidden=true;ui('preview').width=960;ui('offset').textContent='原始鏡位';
@@ -613,7 +619,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
       '影像推測'+side(view.left)+'發球，'+(view.left===view.expectedLeft?'符合試判輪發。':
       '試判輪發為'+side(view.expectedLeft)+'，請檢查前後有無漏球或重發。');
     const f=ev.flight;
-    const model=f?'末拍模型'+(Math.abs(f.left)<.35?'無明顯傾向':((f.left>0)===f.meLeft?'偏向我方得分':'偏向對手得分'))+'。':'';
+    const model=ev.terminal?'無分牌側拍 · 依球路試判。':f?'末拍模型'+(Math.abs(f.left)<.35?'無明顯傾向':((f.left>0)===f.meLeft?'偏向我方得分':'偏向對手得分'))+'。':'';
     const event=ev.event==='repeat'?'疑似重發，已計分。':ev.event==='recovered'?'補入短回合，已計分。':'';
     ui('clue').textContent=event+model+clue+(Array.isArray(ev.heard)?(['action','pro'].includes(m.voice?.engine)?'雙路報分候選 ':'原音候選 ')+ev.heard.join('、')+'（'+(ev.order==='me'?'我方':'對手')+'在前）':m.voice?.silent?'無音軌':'未聽清報分')+
       (m.voice?.silent?'，請回看畫面確認。':'。請回聽確認。');

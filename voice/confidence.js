@@ -4,11 +4,45 @@ const Confidence=(()=>{
   const rally=typeof module!=='undefined'?require('./rally.js'):Rally;
   const trace=typeof module!=='undefined'?require('./trace.js'):ScoreTrace;
   const modes=[45,75,85,93],defaultLimit=85;
+  // A score is a review priority, not odds. Require independent support
+  // before relaxing a pose alert, and preserve it in the explanation.
+  function agreement(p){
+    const a=p.auto,f=a?.flight;
+    return !!(a&&f&&Number.isFinite(f.left)&&Math.abs(f.left)>=.85&&
+      ((f.left>0)===f.meLeft)===(p.winner==='me')&&a.support>=.96&&a.dissent===0&&
+      a.view?.clear&&a.view.left===a.view.expectedLeft&&(!a.ball?.winner||a.ball.winner===p.winner)&&
+      !a.gesture&&!a.terminal&&!a.timeEdited&&!a.revision&&!a.trace&&!a.event&&!a.unfamiliar&&!p.backtrack);
+  }
+  function force(p){
+    const a=p.auto;
+    return !!(a&&(a.poseConflict&&!agreement(p)||a.gesture&&!(a.cardStable||a.corroborated)||
+      a.trace||a.unfamiliar||a.timeEdited||a.revision||a.event||a.cluster));
+  }
+  function sequence(points){
+    // Adjacent ambiguous estimates deserve one look even when the
+    // separate scores would have cleared the threshold.
+    for(const p of points)if(p.auto)delete p.auto.cluster;
+    const weak=a=>a&&!a.gesture&&!a.terminal&&a.support<.81&&!a.revision&&!a.trace;
+    for(let i=1;i<points.length;i++){
+      const p=points[i-1],q=points[i];
+      if(p.review?.game===q.review?.game&&weak(p.auto)&&weak(q.auto)&&q.t_end-p.t_end<25)
+        p.auto.cluster=q.auto.cluster=true;
+    }
+    for(const p of points)if(p.auto)p.auto.confidence=rate(p).score;
+  }
   function rate(p){
     const a=p.auto;
     if(!a)return null;
     let value=Math.min(100,Math.max(0,Number.isFinite(a.support)?100*a.support:0));
     const why=[];
+    if(a.terminal){
+      const e=a.terminal,side=p.winner==='me'===a.flight?.meLeft?'left':'right';
+      const supported=e.strong&&e.side===side&&!a.timeEdited&&!a.poseConflict&&!a.trace&&!a.unfamiliar;
+      const reason=({net:'球路止於網前',long:'疑似越過端線',bounce:'對側有反彈',unknown:'末拍後未見明確落點'})[e.reason];
+      return {score:supported?68:Math.min(36,Math.round(value)),why:[reason||'側拍球路',supported?'有連續來回與末拍支持':'無分牌，請核對末拍']};
+    }
+    if(a.cluster)return {score:Math.min(39,Math.round(value)),why:['連續兩球證據較弱，請一起核對']};
+    if(a.poseConflict&&agreement(p))return {score:72,why:['動作有分歧，球路、輪發與多次判讀一致']};
     if(a.poseConflict)return {score:Math.min(40,value),why:['關節動作與揮拍方向不一致']};
     if(a.cardStable&&a.gesture?.board&&!a.timeEdited&&!a.unfamiliar&&!p.backtrack)
       return {score:Math.min(94,70+Math.round(a.gesture.power/3)),why:['牌面變化穩定，時間與來回球路吻合']};
@@ -59,11 +93,17 @@ const Confidence=(()=>{
     };
     const opts={...options,zh:memo(options.zh)};
     if(opts.clear)opts.clear={...opts.clear,call:memo(opts.clear.call)};
-    const board=!!opts.card;
-    const visualOnly=board||opts.silent;
-    const groups=(opts.judgeSide||visualOnly)?rally.bursts(opts.ball,board):[];
+    const board=!!opts.card,side=!!opts.profileSide;
+    const visualOnly=board||side||opts.silent;
+    const groups=(opts.judgeSide||visualOnly)?rally.bursts(opts.ball,board||side):[];
     let result=visualOnly&&!opts.times?{points:[],skipped:[]}:decode(raw,opts);
-    if(visualOnly&&!opts.times&&!opts.locks){
+    if(side&&!opts.times&&!opts.locks){
+      const plan=rally.standalone(groups,opts.ball.surface);
+      opts.ends=plan.ends;
+      if(plan.times.length)result=decode(raw,{...opts,times:plan.times});
+      result.skipped=plan.skipped;
+      result.candidates=plan.times.length+plan.skipped.length;
+    }else if(visualOnly&&!opts.times&&!opts.locks){
       const times=groups.filter(g=>g.turns||g.shots.length>=3).map(g=>({
         t_start:+Math.max(0,g.begin-.4).toFixed(3),t_end:+g.end.toFixed(3)
       }));
@@ -147,6 +187,10 @@ const Confidence=(()=>{
       if(opts.silent&&!board)result.quality.risky=true;
       if(opts.judgeSide)Object.assign(result.quality,{risky:!board||result.points.length<5||
         result.skipped.length>result.points.length*.35||result.points.filter(p=>p.auto.gesture?.flights).length<.7*result.points.length,gestureTiming:!!opts.gestureTiming,gestures:result.points.filter(p=>p.auto.gesture).length});
+      if(side){
+        const stable=!!opts.ball.surface&&result.points.length>=5&&result.skipped.length<=result.points.length*.6;
+        Object.assign(result.quality,{risky:!stable,side:true});
+      }
       if(!opts.gestureTiming&&(rescue||opts.recovered))Object.assign(result.quality,{risky:true,recovered:true});
       if(opts.court){
         const used=new Set(result.points.map(p=>p.auto.gesture?.at));
@@ -159,7 +203,8 @@ const Confidence=(()=>{
           const s=p.auto.gesture;
           // The oblique-camera flight classifier is out of domain in this
           // view. Use card stability and the independent exchange timing.
-          const corroborated=!s.occluded&&s.power>=21&&s.turns>=1&&s.at-p.t_end<4.5;
+          const corroborated=!s.occluded&&s.at-p.t_end<4.5&&
+            (s.power>=21&&s.turns>=1||s.power>=27&&s.flights>=2&&s.at-p.t_end<3.5);
           p.auto.cardStable=corroborated&&!result.quality.risky&&p.auto.support>.9&&!p.auto.trace;
         }else if(p.auto.gesture){
           const {gesture:g,flight:f,ball:b}=p.auto;
@@ -177,6 +222,7 @@ const Confidence=(()=>{
       if(opts.judgeSide&&result.points.some(p=>p.auto.corroborated))
         result.quality.partialSupport=true;
     }
+    sequence(result.points);
     return result;
   }
   function selected(r,limit=defaultLimit){
@@ -184,12 +230,12 @@ const Confidence=(()=>{
     if(!r.check)return false;
     if(!r.auto||r.backtrack)return true;
     const score=rate(r).score;
-    return score<limit||!!r.auto.poseConflict||!!r.auto.gesture&&!(r.auto.cardStable||r.auto.corroborated)||!!r.auto.trace||!!r.auto.unfamiliar||!!r.auto.timeEdited||!!r.auto.revision||!!r.auto.event;
+    return score<limit||force(r);
   }
   function queue(rows,limit){
     return rows.filter(r=>selected(r,limit)).sort((a,b)=>
       Number(!!b.conflict)-Number(!!a.conflict)||(rate(a)?.score??0)-(rate(b)?.score??0)||a.i-b.i);
   }
-  return {evaluate,annotate,rate,selected,queue,modes,defaultLimit};
+  return {force,sequence,evaluate,annotate,rate,selected,queue,modes,defaultLimit};
 })();
 if(typeof module!=='undefined')module.exports=Confidence;

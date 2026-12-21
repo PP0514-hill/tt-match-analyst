@@ -119,13 +119,60 @@ const Court=(()=>{
     return crowded?u>=-365&&u<=275&&v>=-170&&v<=80:
       u>=-455&&u<=365&&v>=-245&&v<=145;
   }
-  function monitor(offset,manual,judge){
+  // Retain a tracked foreground table when people obscure its corner.
+  // A sudden switch needs three consistent observations, even if a remote
+  // table produces a stronger edge for one sample.
+  function lockTable(){
+    let stable=null,trial=null,count=0;
+    const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+    return next=>{
+      if(!next){count=0;return null;}
+      if(!stable||dist(next,stable)<16){
+        count=0;stable=next;return next;
+      }
+      if(!trial||dist(next,trial)>7)count=0;
+      trial=next;
+      if(++count<3)return null;
+      count=0;stable=next;return next;
+    };
+  }
+  // Mark repeated blue horizontal strips beyond the far rail. Only mask
+  // outer lanes; a high lob over the centre of our table must survive.
+  function neighbours(){
+    const history=new Float32Array(48*27);
+    function read(rgb,anchor){
+      for(let gy=0;gy<27;gy++)for(let gx=0;gx<48;gx++){
+        const cell=gy*48+gx;
+        history[cell]*=.77;
+        if(!anchor||gy*10>anchor.y-24||Math.abs(gx*10-anchor.x)<92)continue;
+        let blue=0;
+        for(let x=gx*10+1;x<gx*10+10;x+=2)for(let y=gy*10+1;y<gy*10+10;y+=2){
+          const k=(y*480+x)*4;
+          if(rgb[k+2]>82&&rgb[k+2]-rgb[k]>46&&rgb[k+2]>rgb[k+1]+18)blue++;
+        }
+        if(blue>=13)history[cell]+=.23;
+      }
+    }
+    function remote(x,y,anchor){
+      if(!anchor||Math.abs(x-anchor.x)<190||y>anchor.y-50)return false;
+      const gx=Math.floor(x/20),gy=Math.floor(y/20);
+      for(let j=Math.max(0,gy);j<=Math.min(26,gy+3);j++){
+        let linked=0;
+        for(let i=Math.max(0,gx-3);i<=Math.min(47,gx+3);i++)if(history[j*48+i]>.52)linked++;
+        if(linked>=4)return true;
+      }
+      return false;
+    }
+    return {read,remote};
+  }
+  function monitor(offset,manual,judge,multi=judge){
+    const lock=lockTable(),lanes=neighbours();
     const canvas=document.createElement('canvas');
     canvas.width=480;canvas.height=270;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
-    const info={mode:manual?'manual':'unknown',samples:0,found:0,removed:0,judge};
+    const info={mode:manual?'manual':'unknown',samples:0,found:0,removed:0,remote:0,multi,judge};
     const reference=[],rows=[];
-    let last=-Infinity,seen=-Infinity,pose=null,center=null,crowded=judge;
+    let last=-Infinity,seen=-Infinity,pose=null,center=null,crowded=multi||judge;
     return {
       read(sample){
         const t=sample.timestamp;
@@ -133,7 +180,8 @@ const Court=(()=>{
         last=t;info.samples++;
         sample.draw(ctx,0,0,480,270);
         const p=ctx.getImageData(0,0,480,270).data;
-        const next=locate(p,4,pose);
+        const candidate=locate(p,4,pose);
+        const next=multi?lock(candidate):candidate;
         if(next){
           pose=next;seen=t;info.found++;
           if(!info.origin){
@@ -145,21 +193,24 @@ const Court=(()=>{
                 offset.x=550-2*pose.x;offset.y=360-2*pose.y;
               }
             }
-            crowded=judge||!!offset.x||!!offset.y;
+            crowded=multi||judge||!!offset.x||!!offset.y;
           }
         }
         center=pose&&t-seen<.9?{x:pose.x*2+offset.x,y:pose.y*2+offset.y}:null;
+        if(multi)lanes.read(p,pose);
         if(judge&&center){
           const q=posture(p,4,pose,reference);
           if(q)rows.push([t,...q]);
         }
       },
       keep(p){
+        if(multi&&center&&lanes.remote(p.x-offset.x,p.y-offset.y,{x:pose.x*2,y:pose.y*2})){info.remote++;return false;}
         const ok=!center||inside(p.x,p.y,center,crowded);
         if(!ok)info.removed++;
         return ok;
       },
       motion(x,y){
+        if(multi&&center&&lanes.remote(x-offset.x,y-offset.y,{x:pose.x*2,y:pose.y*2}))return false;
         return !center||!crowded||x>=center.x-470&&x<=center.x+295&&y>=center.y-210;
       },
       finish(){return {...info,signals:peaks(rows)};}
@@ -167,12 +218,13 @@ const Court=(()=>{
   }
   function describe(c,q){
     if(!c)return '';
+    if(c.mode==='side')return c.surface?'側拍桌面已定位。':'桌面不清，請核對片段。';
     if(c.mode==='board')return '翻分牌變化 '+(c.signals?.length||0)+' 次。';
     const status=c.mode==='manual'?'手動校正':c.mode==='auto'?'自動校正':'未定位，沿用原鏡位';
     return status+' · 找到桌角 '+Math.round(c.found*100/Math.max(1,c.samples))+'% 取樣，排除 '+c.removed+' 個場外候選點。'+
-      (c.judge?'手勢配對 '+(q?.gestures||0)+' / '+(c.signals?.length||0)+' 次。'+(q?.gestureTiming?'依球路與手勢配對。':''):'');
+      (c.multi?'另排除鄰桌候選 '+c.remote+' 個。':'')+(c.judge?'手勢配對 '+(q?.gestures||0)+' / '+(c.signals?.length||0)+' 次。'+(q?.gestureTiming?'依球路與手勢配對。':''):'');
   }
-  return {locate,posture,peaks,inside,monitor,describe};
+  return {lockTable,neighbours,locate,posture,peaks,inside,monitor,describe};
 
 })();
 if(typeof module!=='undefined')module.exports=Court;

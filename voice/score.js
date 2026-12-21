@@ -207,7 +207,7 @@ const TableVoice=(()=>{
     const need=opts.best_of?Math.ceil(opts.best_of/2):Infinity;
     const initial={a:0,b:0,gm:0,go:0,v:0,alpha:0};
     let layer=v?[{...initial,openLeft:0},{...initial,openLeft:1}]:[initial];
-    if(v&&opts.judgeSide&&opts.signals?.some(Boolean)){
+    if(v&&opts.judgeSide&&(opts.signals?.some(Boolean)||opts.ends?.length)){
       const left=Number((opts.judgeSide==='left')!==(opts.first_server==='op'));
       layer=layer.filter(p=>p.openLeft===left);
     }
@@ -266,7 +266,7 @@ const TableVoice=(()=>{
             const supports=(shot.side==='left')===leftIsMe(p,opts);
             value+=(supports===(w==='me') ? .8:-.2)*shot.weight;
           }
-          const sign=opts.signals?.[i];
+          const sign=opts.signals?.[i]||opts.ends?.[i];
           if(sign&&!lock){
             const mine=(sign.side==='left')===leftIsMe(p,opts);
             const weight=sign.board?15:6;
@@ -309,7 +309,7 @@ const TableVoice=(()=>{
         const strong=(!evidence?.winner||evidence.winner===w)&&!conflict&&direct&&probability>=.8&&audio.level>=.75;
         points.push({t_start:r.t_start,t_end:r.t_end,winner:w,end_type:null,reason:null,note:'',rally:null,
           review:{kind:strong?'automatic':'estimate',game,a,b,at},
-          auto:{...(opts.signals?.[i]?{gesture:opts.signals[i]}:{}),...(r.contact?{contact:r.contact}:{}),...(r.rescued?{event:'recovered'}:r.flag?.repeated?{event:'repeat'}:{}),...(audio.call&&at!==null?{speech:audio.call.codes,spokenAt:audio.cleanAt??at}:{}),...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
+          auto:{...(opts.ends?.[i]?{terminal:opts.ends[i]}:{}),...(opts.signals?.[i]?{gesture:opts.signals[i]}:{}),...(r.contact?{contact:r.contact}:{}),...(r.rescued?{event:'recovered'}:r.flag?.repeated?{event:'repeat'}:{}),...(audio.call&&at!==null?{speech:audio.call.codes,spokenAt:audio.cleanAt??at}:{}),...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
             ...(evidence?{ball:evidence}:{}),...(view?{view}:{}),heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
           unsure:true});
         if(opts.swing&&r.track&&evidence){
@@ -319,7 +319,7 @@ const TableVoice=(()=>{
           if(f.links?.length)evidence.bridges=f.links;
           if(f.forecast?.length)evidence.forecast=f.forecast;
           if(f.recovered)evidence.recovered=f.recovered;
-          checks.push({p:point,lock:opts.locks?.[i]||opts.signals?.[i],meLeft:leftIsMe(p,opts),track:r.track,
+          checks.push({p:point,lock:opts.locks?.[i]||opts.signals?.[i]||opts.ends?.[i],meLeft:leftIsMe(p,opts),track:r.track,
             old:r.left,f,alternative:clamp(ai.logit(f.x,opts.sweight),-2.5,2.5),audio});
         }
       }else skipped.push({t_start:r.t_start,t_end:r.t_end,at,...(search?{event:r.flag.repeated?'repeat':r.flag.missing?'missing':'other'}:{})});

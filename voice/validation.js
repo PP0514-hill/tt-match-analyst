@@ -1,6 +1,7 @@
 // Local reproducibility checks. Fingerprints catch renamed copies, not edits.
 // The checksum detects accidental edits; it does not authenticate a reference.
 const Validation=(()=>{
+  const confidence=typeof module!=='undefined'?require('./confidence.js'):Confidence;
   const utf=s=>new TextEncoder().encode(s);
   async function hash(bytes){
     const digest=await crypto.subtle.digest('SHA-256',bytes);
@@ -38,8 +39,8 @@ const Validation=(()=>{
   const titles={training:'訓練片重測',development:'開發片重測',local:'本機有學習紀錄',candidate:'新片候選，請確認未曾用於訓練或調整規則',unknown:'辨識檔未提供來源清單'};
   async function freeze(meta,result){
     const rows=result.points.map(p=>({t:p.t_end,w:p.winner,c:p.auto.confidence,
-      force:!!(p.auto.gesture&&!(p.auto.cardStable||p.auto.corroborated)||p.auto.poseConflict||p.auto.revision||p.auto.event||p.auto.trace||p.auto.unfamiliar),game:p.review.game,a:p.review.a,b:p.review.b}));
-    const data={...meta,version:meta.stage===13?23:meta.stage===12?22:meta.court?21:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length+(result.quality?.unpaired||0)};
+      force:meta.stage===14?confidence.force(p):!!(p.auto.gesture&&!(p.auto.cardStable||p.auto.corroborated)||p.auto.poseConflict||p.auto.revision||p.auto.event||p.auto.trace||p.auto.unfamiliar),game:p.review.game,a:p.review.a,b:p.review.b}));
+    const data={...meta,version:meta.stage===14?24:meta.stage===13?23:meta.stage===12?22:meta.court?21:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length+(result.quality?.unpaired||0)};
     return {data,checksum:await hash(utf(JSON.stringify(data)))};
   }
   function reference(data,ref,partial){
@@ -68,7 +69,7 @@ const Validation=(()=>{
   }
   async function compare(audit,ref,limit=85,partial=false){
     const data=audit?.data;
-    if(!data||![19,20,21,22,23].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
+    if(!data||![19,20,21,22,23,24].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
       throw Error('原始判分紀錄不完整，請重新驗證。');
     const truth=reference(data,ref,partial),edges=[];
     // For a marked prefix only, score predictions up to the last labelled
