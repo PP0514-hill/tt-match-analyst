@@ -106,6 +106,8 @@ function createStudio(app) {
     if(step==='check'&&el('trail').checked){
       const r=info.rows.find(x=>flight(x)&&x.begin-.45<=P.time&&P.time<=x.t_end+1.1);
       if(r)TableBall.paint(ctx,flight(r),P.time,w,h);
+      const stroke=info.rows.find(x=>Math.abs(x.auto?.pose?.at-P.time)<=.28);
+      if(stroke)StrokePose.paint(ctx,stroke.auto.pose,P.time,w,h);
     }
   }
   function refresh(){
@@ -211,7 +213,10 @@ function createStudio(app) {
     el('audit').hidden=!audit?.data;
     put('next',low()?'下一顆低信心球 ›':'下一筆待核對 ›');
     const quality=current().voice?.quality;
-    put('quality',quality?Court.describe(current().voice.court,quality)+'原判 '+quality.n+' 球 · 追蹤到球路 '+quality.seen+' 球 · 發球側符合輪發 '+quality.agree+' / '+quality.clear+' 球。'+
+    const {pose,objects}=current().voice||{};
+    const note=(objects?.detector?'跨場地桌球模型 · '+(objects.sites?'另用 '+objects.sites+' 個本機場地。':''):'')+
+      (pose?'骨架揮拍 '+pose.count+' 球，與球路配對 '+pose.linked+' 球。':'');
+    put('quality',quality?note+Court.describe(current().voice.court,quality)+'原判 '+quality.n+' 球 · 追蹤到球路 '+quality.seen+' 球 · 發球側符合輪發 '+quality.agree+' / '+quality.clear+' 球。'+
       (quality.recovered?'已用球路重找回合，請逐球核對。':quality.partialSupport?'手勢與末拍相符的球可稍後再看。':quality.risky?'訊號不足，全部列入核對。':'')+'未計分 '+(current().voice.skipped?.length||0)+' 段另查。':'');
     const count=total(rows,r=>Confidence.selected(r,limit()));
     const used=new Set(rows.map(p=>p.auto?.gesture?.at));
@@ -449,7 +454,7 @@ function createStudio(app) {
         if(p.auto){
           voice.learn(p,true);
           p.auto.timeEdited=true;
-          delete p.auto.gesture;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
+          delete p.auto.gesture;delete p.auto.pose;delete p.auto.poseConflict;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
         }
         delete p.ball;
       }

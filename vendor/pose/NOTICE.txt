@@ -1,0 +1,6 @@
+MediaPipe Tasks Vision, Google LLC, Apache-2.0 (see pose-license.txt).
+Unmodified JS and WASM runtime from @mediapipe/tasks-vision 0.10.22-rc.20250304
+https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.22-rc.20250304
+Pose Landmarker Lite / BlazePose, Google LLC, Apache-2.0, renamed pose.task
+https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+SHA-256 59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a

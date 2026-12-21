@@ -16,6 +16,14 @@ const Validation=(()=>{
     if(bytes.byteLength===length)return {model};
     try{
       const record=JSON.parse(new TextDecoder().decode(bytes.slice(length)));
+      if(record.publicNet!==undefined||record.detector!==undefined){
+        if(typeof record.publicNet!=='string'||record.publicNet.length>22000)throw Error();
+        const raw=Uint8Array.from(atob(record.publicNet),s=>s.charCodeAt(0));
+        if(raw.length!==3865*4||await hash(raw)!==record.detector)throw Error();
+        const weights=new Float32Array(raw.buffer);
+        if(!weights.every(v=>Number.isFinite(v)&&Math.abs(v)<1000))throw Error();
+        record.weights=weights;
+      }
       if(record.version===19&&record.model===model&&[record.training,record.development].every(
         list=>Array.isArray(list)&&list.every(x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x))))return record;
     }catch{}
@@ -30,8 +38,8 @@ const Validation=(()=>{
   const titles={training:'訓練片重測',development:'開發片重測',local:'本機有學習紀錄',candidate:'新片候選，請確認未曾用於訓練或調整規則',unknown:'辨識檔未提供來源清單'};
   async function freeze(meta,result){
     const rows=result.points.map(p=>({t:p.t_end,w:p.winner,c:p.auto.confidence,
-      force:!!(p.auto.gesture&&!(p.auto.cardStable||p.auto.corroborated)||p.auto.revision||p.auto.event||p.auto.trace||p.auto.unfamiliar),game:p.review.game,a:p.review.a,b:p.review.b}));
-    const data={...meta,version:meta.stage===12?22:meta.court?21:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length+(result.quality?.unpaired||0)};
+      force:!!(p.auto.gesture&&!(p.auto.cardStable||p.auto.corroborated)||p.auto.poseConflict||p.auto.revision||p.auto.event||p.auto.trace||p.auto.unfamiliar),game:p.review.game,a:p.review.a,b:p.review.b}));
+    const data={...meta,version:meta.stage===13?23:meta.stage===12?22:meta.court?21:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length+(result.quality?.unpaired||0)};
     return {data,checksum:await hash(utf(JSON.stringify(data)))};
   }
   function reference(data,ref,partial){
@@ -60,7 +68,7 @@ const Validation=(()=>{
   }
   async function compare(audit,ref,limit=85,partial=false){
     const data=audit?.data;
-    if(!data||![19,20,21,22].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
+    if(!data||![19,20,21,22,23].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
       throw Error('原始判分紀錄不完整，請重新驗證。');
     const truth=reference(data,ref,partial),edges=[];
     // For a marked prefix only, score predictions up to the last labelled

@@ -142,7 +142,7 @@ body:not(.landing) #pickVideoBtn{height:44px;font-size:15px;padding:0 22px}
   .choices:has(.choice:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
   .choices:has(.choice:nth-child(2):last-child) .choice{grid-template-columns:26px 1fr;padding-inline:7px;gap:5px}
 }
-#voice-crop{display:block;width:100%;height:auto;cursor:crosshair;outline:1px solid var(--pp-line)}
+#voice-siteFrame,#voice-crop{display:block;width:100%;height:auto;cursor:crosshair;outline:1px solid var(--pp-line)}
 @media(max-width:374px){:root{--edge:10px}.top nav{gap:8px;font-size:12px}.brand{letter-spacing:0}}
 .st-smart,.st-learn,.st-audit{border-color:var(--pp-line);background:var(--pp-bg-card-sub);color:var(--pp-ink)}
 .st-smart .cap,.st-audit .cap,.st-confidence,#st-confidence{color:var(--pp-ink-sub)}

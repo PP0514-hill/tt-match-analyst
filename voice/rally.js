@@ -42,11 +42,12 @@ const Rally=(()=>{
       const usable=g&&(g.turns||delayed||Math.abs(g.end-expected)<1.7);
       // If the camera loses a rally mid-flight, keep the gesture time as
       // the upper bound and allow for the unseen return.
-      const tail=!board&&g?.turns&&expected-g.end>2?Math.min(1.6,(expected-g.end)/2):.14;
+      const uncertainTail=!!g?.turns&&expected-g.end>2;
+      const tail=uncertainTail?Math.min(1.6,(expected-g.end)/2):.14;
       const t_end=round(Math.max(prev+.15,usable?Math.min(s.at-.08,g.end+tail):expected));
       const t_start=round(Math.max(0,prev?prev+.05:0,usable?Math.min(g.begin-.45,t_end-1):t_end-5));
       prev=t_end;
-      return {t_start,t_end,group:usable?g:null,signal:{...s,flights:usable?g.shots.length:0,turns:usable?g.turns:0}};
+      return {t_start,t_end,group:usable?g:null,signal:{...s,...(board&&uncertainTail?{occluded:true}:{}),flights:usable?g.shots.length:0,turns:usable?g.turns:0}};
     });
   }
   // Between games the scorer flips multiple cards back to zero.

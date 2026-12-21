@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#fafaf8">
-<!-- 再來一顆 v22.0 · 本機復盤 -->
+<!-- 再來一顆 v23.0 · 本機復盤 -->
 <title>再來一顆｜桌球逐分復盤</title>
 
 <style>
@@ -352,8 +352,8 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 .rallypick .rp:hover{background:var(--pp-bg-card-sub)}
 .rallypick .rp.sel{border-color:var(--pp-accent);background:var(--pp-accent-soft);color:var(--pp-accent-deep)}
 @media(pointer:coarse){.rallypick .rp{height:40px;min-width:40px}}
-</style><link rel="stylesheet" href="studio.css?v=22">
-<link rel="stylesheet" href="refresh.css?v=22"></head><body>
+</style><link rel="stylesheet" href="studio.css?v=23">
+<link rel="stylesheet" href="refresh.css?v=23"></head><body>
 
 <header class="top"><div class="top-in">
   <h1><button class="brand" type="button" id="home" aria-label="再來一顆，回到首頁">
@@ -569,7 +569,9 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
           <label class="f st-flex">報分順序<select id="voice-order"><option value="server">下一球發球者在前</option><option value="fixed">固定我方在前</option></select></label>
         </div>
         <div id="voice-validation" class="st-stack st-audit" hidden>
-          <b>場地</b>
+          <b>影像判讀</b>
+          <label><input id="voice-pose" type="checkbox" checked> 骨架與揮拍</label>
+          <div class="cap">僅分析回合末段。首次載入約 16 MB。</div>
           <label><input id="voice-cards" type="checkbox"> 固定鏡位，有白底翻分牌</label>
           <div class="st-stack" id="voice-cardSetup" hidden>
             <p class="cap">暫停後，在下圖點選兩個分數的正中間。框住兩個白色分數，排除局數。左牌須對應畫面左側。無聲影片可用。</p>
@@ -606,6 +608,17 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
           <div class="cap">確認末拍與套用報分後，各保留最近 500 筆供其他影片使用。</div>
           <div class="row"><button class="btn small" id="voice-train" hidden>學習本場已核對報分</button></div>
         </div>
+        <details id="voice-siteTools" hidden>
+          <summary>場地訓練</summary>
+          <p class="cap">每個場地各標至少兩個球心和兩個背景亮點，用於其他影片。只在本機保存取樣亮度。獨立驗證時停用。</p>
+          <div class="row">
+            <label class="f st-flex">場地代號<input id="voice-site" type="text" maxlength="32" placeholder="例如 A 館"></label>
+            <label class="f">標記<select id="voice-siteClass"><option value="1">白球</option><option value="0">背景亮點</option></select></label>
+          </div>
+          <div class="row"><button class="btn small" id="voice-siteCapture">擷取目前畫面</button><button class="btn small" id="voice-siteUndo">撤銷上筆</button></div>
+          <canvas width="960" height="540" id="voice-siteFrame" hidden aria-label="選取球心或背景亮點"></canvas>
+          <div class="cap" id="voice-siteReport" role="status"></div>
+        </details>
         </details>
         <progress id="voice-progress" max="100" value="0" hidden></progress>
         <div class="cap" id="voice-state" role="status"></div>
@@ -680,7 +693,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </div>
       <div class="cap" id="st-order"></div>
       <div id="st-ball" hidden>
-        <div class="st-between"><strong>球路回看</strong><label><input id="st-trail" type="checkbox" checked> 顯示軌跡</label></div>
+        <div class="st-between"><strong>球路回看</strong><label><input id="st-trail" type="checkbox" checked> 顯示球路與骨架</label></div>
         <div id="st-ball-result"></div>
         <div class="row"><button class="btn small" id="st-flight">▶ 末球慢放 0.35×</button>
           <button class="btn small" id="st-bounce">定位最後落點</button>
@@ -695,6 +708,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </div>
       <div class="st-stack" id="voice-motion" hidden>
         <div class="row">
+          <button class="btn small" id="voice-posePlay" hidden>慢看骨架</button>
           <button class="btn small" id="voice-sign" hidden>回看手勢</button><button class="btn small" id="voice-swing" hidden>慢看揮拍</button>
           <button class="btn small" id="voice-gap" hidden>慢看球路缺口</button>
           <button class="btn small" id="voice-pair" hidden>回看連續兩球</button>
@@ -977,23 +991,25 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 
 <dialog id="st-dialog"><div class="st-stack"><h2>本機製作 MP4</h2><progress id="st-progress" max="1" value="0"></progress><div id="st-percent" class="cap"></div><button class="btn" id="st-cancel">取消輸出</button></div></dialog>
 <script src="vendor/mediabunny-1.66.8.min.js"></script>
-<script src="review.js?v=22"></script>
+<script src="review.js?v=23"></script>
 <script src="mp4.js"></script>
-<script src="voice/court.js?v=22"></script>
-<script src="voice/vision.js?v=22"></script>
-<script src="voice/ball.js?v=22"></script>
-<script src="voice/point-ai.js?v=22"></script>
-<script src="voice/mandarin.js?v=22"></script>
-<script src="voice/strike.js?v=22"></script>
-<script src="voice/swing.js?v=22"></script>
-<script src="voice/recovery.js?v=22"></script>
-<script src="voice/trace.js?v=22"></script>
-<script src="voice/rally.js?v=22"></script>
-<script src="voice/score.js?v=22"></script>
-<script src="voice/confidence.js?v=22"></script>
-<script src="voice/validation.js?v=22"></script>
-<script src="voice/panel.js?v=22"></script>
-<script src="studio.js?v=22"></script>
+<script src="voice/court.js?v=23"></script>
+<script src="voice/vision.js?v=23"></script>
+<script src="voice/ball.js?v=23"></script>
+<script src="voice/point-ai.js?v=23"></script>
+<script src="voice/mandarin.js?v=23"></script>
+<script src="voice/strike.js?v=23"></script>
+<script src="voice/swing.js?v=23"></script>
+<script src="voice/recovery.js?v=23"></script>
+<script src="voice/trace.js?v=23"></script>
+<script src="voice/rally.js?v=23"></script>
+<script src="voice/score.js?v=23"></script>
+<script src="voice/confidence.js?v=23"></script>
+<script src="voice/validation.js?v=23"></script>
+<script src="voice/pose.js?v=23"></script>
+<script src="voice/venue.js?v=23"></script>
+<script src="voice/panel.js?v=23"></script>
+<script src="studio.js?v=23"></script>
 <script>
 (() => {
 'use strict';

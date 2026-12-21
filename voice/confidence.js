@@ -9,6 +9,7 @@ const Confidence=(()=>{
     if(!a)return null;
     let value=Math.min(100,Math.max(0,Number.isFinite(a.support)?100*a.support:0));
     const why=[];
+    if(a.poseConflict)return {score:Math.min(40,value),why:['關節動作與揮拍方向不一致']};
     if(a.cardStable&&a.gesture?.board&&!a.timeEdited&&!a.unfamiliar&&!p.backtrack)
       return {score:Math.min(94,70+Math.round(a.gesture.power/3)),why:['牌面變化穩定，時間與來回球路吻合']};
     const reduce=(n,message)=>{value-=n;why.push(message);};
@@ -18,6 +19,7 @@ const Confidence=(()=>{
     if(p.backtrack)why.push('後續比分衝突');
     if(a.trace)reduce(10,a.trace.reason==='opening'?'換邊後的開局判分不穩':'連續出界，判讀結果有分歧');
     if(a.gesture?.board){
+      if(a.gesture.occluded)reduce(12,'翻分前末段球路中斷，結束時間為推估');
       if(!a.gesture.turns)reduce(16,'翻分前未看清來回球路');
       if(a.gesture.power<26)reduce(14,'牌面變化較小');
     }else if(a.gesture)reduce(12,a.corroborated?'手勢與末拍方向相符':'裁判手勢需回看確認');
@@ -157,7 +159,7 @@ const Confidence=(()=>{
           const s=p.auto.gesture;
           // The oblique-camera flight classifier is out of domain in this
           // view. Use card stability and the independent exchange timing.
-          const corroborated=s.power>=21&&s.turns>=1&&s.at-p.t_end<4.5;
+          const corroborated=!s.occluded&&s.power>=21&&s.turns>=1&&s.at-p.t_end<4.5;
           p.auto.cardStable=corroborated&&!result.quality.risky&&p.auto.support>.9&&!p.auto.trace;
         }else if(p.auto.gesture){
           const {gesture:g,flight:f,ball:b}=p.auto;
@@ -182,7 +184,7 @@ const Confidence=(()=>{
     if(!r.check)return false;
     if(!r.auto||r.backtrack)return true;
     const score=rate(r).score;
-    return score<limit||!!r.auto.gesture&&!(r.auto.cardStable||r.auto.corroborated)||!!r.auto.trace||!!r.auto.unfamiliar||!!r.auto.timeEdited||!!r.auto.revision||!!r.auto.event;
+    return score<limit||!!r.auto.poseConflict||!!r.auto.gesture&&!(r.auto.cardStable||r.auto.corroborated)||!!r.auto.trace||!!r.auto.unfamiliar||!!r.auto.timeEdited||!!r.auto.revision||!!r.auto.event;
   }
   function queue(rows,limit){
     return rows.filter(r=>selected(r,limit)).sort((a,b)=>
