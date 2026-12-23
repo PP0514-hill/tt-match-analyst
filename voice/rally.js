@@ -98,8 +98,8 @@ const Rally=(()=>{
     }
     return counts;
   }
-  const tags={let:'疑似重發',short:'短球待查',warm:'疑似熱身',pickup:'疑似撿球或送球',background:'疑似鄰桌干擾',overlap:'與計分回合重疊',unclear:'證據不足'};
-  function standalone(groups,surface,weights=null,frames=[]){
+  const tags={boundary:'疑似整段漏球',let:'疑似重發',short:'短球待查',warm:'疑似熱身',pickup:'疑似撿球或送球',background:'疑似鄰桌干擾',overlap:'與計分回合重疊',unclear:'證據不足'};
+  function standalone(groups,surface,weights=null,frames=[],exchange=null){
     const rallies=[],skipped=[],times=[],ends=[];
     for(const g of groups){
       const tail=rallies.at(-1);
@@ -142,7 +142,20 @@ const Rally=(()=>{
       ends.push(weights?finish.infer(g,surface,terminal,frames,weights):terminal);
       times.push(range);
     }
-    return {times,ends,skipped};
+    const plan={times,ends,skipped};
+    if(!exchange||!weights||!surface)return plan;
+    const engine=typeof module!=='undefined'?require('./exchange.js'):Exchange;
+    return engine.recover(plan,groups,surface,exchange,g=>{
+      const last=g.shots.at(-1),d=last.dir,p=last.path,z=p.at(-1);
+      const dist=z.u*d,extent=surface.half;
+      const bounce=finish.landings(g,surface).some(h=>h.t>=p[0].t&&(h.x-surface.x)*d>0);
+      const net=dist<.14*extent&&dist>-.5*extent&&z.v> -surface.depth-18;
+      const out=!bounce&&dist>.64*extent&&z.y-p.at(-2).y>1&&
+        (z.v>=-surface.depth*.42||dist>extent*1.13);
+      const reason=bounce?'bounce':net?'net':out?'long':'unknown';
+      const side=(d>0)!==(net||out)?'left':'right';
+      return finish.infer(g,surface,{side,reason,at:round(g.end),turns:g.turns,strong:false},frames,weights);
+    });
   }
   function played(rows){
     let left=0,right=0,waiting=true;

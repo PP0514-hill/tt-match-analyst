@@ -74,20 +74,22 @@ const TableBall=(()=>{
     for(const k of ['x','y','depth','half'])table[k]=median(samples.map(p=>p[k]));
     return table;
   }
-  function sampler(model,onFrame,offset,monitor,side=false,dim=false){
+  function sampler(model,onFrame,offset,monitor,side=false,dim=false,native=false){
     const canvas=document.createElement('canvas');
     canvas.width=W;canvas.height=H;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
     const buffers=Array.from({length:3},()=>new Uint8Array(W*H));
     const frames=[],edges=[],surfaces=[];
-    let count=0,time=0;
-    return {frames,edges,table:()=>sideTable(surfaces),read(sample){
-      if(sample.timestamp<time+.021&&count)return;
+    let count=0,time=0,previousMotion=-Infinity;
+    return {frames,edges,decoded:()=>count,table:()=>sideTable(surfaces),read(sample){
+      if(!native&&sample.timestamp<time+.021&&count)return;
       sample.draw(ctx,offset?.x||0,(offset?.y||0)-top,W,540);
       const rgb=ctx.getImageData(0,0,W,H).data;
       const gray=buffers[count%3];
       for(let i=0;i<gray.length;i++)gray[i]=rgb[i*4+1];
-      if(count&&onFrame)onFrame(sample.timestamp,rgb,buffers[(count+2)%3]);
+      if(count&&onFrame&&sample.timestamp>=previousMotion+.021)
+        onFrame(sample.timestamp,rgb,buffers[(count+2)%3]);
+      if(sample.timestamp>=previousMotion+.021)previousMotion=sample.timestamp;
       if(count%30===0){
         if(dim){const table=profile(rgb);if(table)surfaces.push(table);}
         const line=[];
@@ -352,7 +354,8 @@ const TableBall=(()=>{
     if(Number.isFinite(ball.dx)&&Number.isFinite(ball.dy))ctx.translate(-ball.dx,-ball.dy);
     ctx.lineCap='round';ctx.lineJoin='round';
     ctx.shadowBlur=3;ctx.shadowColor='#001821';
-    for(const path of ball.paths){
+    const paths=Array.isArray(ball.nativePaths)&&ball.nativePaths.length?ball.nativePaths:ball.paths;
+    for(const path of paths){
       if(!Array.isArray(path)||!path.length)continue;
       let prev=null;
       for(const p of path){

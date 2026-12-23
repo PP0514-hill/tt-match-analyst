@@ -322,7 +322,7 @@ const TableVoice=(()=>{
         const strong=(!evidence?.winner||evidence.winner===w)&&!conflict&&direct&&probability>=.8&&audio.level>=.75;
         points.push({t_start:r.t_start,t_end:r.t_end,winner:w,end_type:null,reason:null,note:'',rally:null,
           review:{kind:strong?'automatic':'estimate',game,a,b,at},
-          auto:{callLevel:+audio.level.toFixed(3),...(opts.ends?.[i]?{terminal:opts.ends[i]}:{}),...(opts.signals?.[i]?{gesture:opts.signals[i]}:{}),...(r.contact?{contact:r.contact}:{}),...(r.rescued?{event:'recovered'}:r.flag?.repeated?{event:'repeat'}:{}),...(audio.call&&at!==null?{speech:audio.call.codes,spokenAt:audio.cleanAt??at}:{}),...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
+          auto:{callLevel:+audio.level.toFixed(3),...(opts.ends?.[i]?{terminal:opts.ends[i],meLeft:leftIsMe(p,opts)}:{}),...(opts.signals?.[i]?{gesture:opts.signals[i]}:{}),...(r.contact?{contact:r.contact}:{}),...(r.rescued?{event:'recovered'}:r.flag?.repeated?{event:'repeat'}:{}),...(audio.call&&at!==null?{speech:audio.call.codes,spokenAt:audio.cleanAt??at}:{}),...(r.x?{flight:{x:r.x,meLeft:leftIsMe(p,opts),left:+r.left.toFixed(3)}}:{}),
             ...(evidence?{ball:evidence}:{}),...(view?{view}:{}),heard:at===null?null:audio.heard,order:swap?'op':'me',support:+probability.toFixed(3),direct},
           unsure:true});
         if(opts.swing&&r.track&&evidence){

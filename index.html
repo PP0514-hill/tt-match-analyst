@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#fafaf8">
-<!-- 再來一顆 v26.0 · 本機復盤 -->
+<!-- 再來一顆 v27.0 · 本機復盤 -->
 <title>再來一顆｜桌球逐分復盤</title>
 
 <style>
@@ -352,8 +352,8 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 .rallypick .rp:hover{background:var(--pp-bg-card-sub)}
 .rallypick .rp.sel{border-color:var(--pp-accent);background:var(--pp-accent-soft);color:var(--pp-accent-deep)}
 @media(pointer:coarse){.rallypick .rp{height:40px;min-width:40px}}
-</style><link rel="stylesheet" href="studio.css?v=26">
-<link rel="stylesheet" href="refresh.css?v=26"></head><body>
+</style><link rel="stylesheet" href="studio.css?v=27">
+<link rel="stylesheet" href="refresh.css?v=27"></head><body>
 
 <header class="top"><div class="top-in">
   <h1><button class="brand" type="button" id="home" aria-label="再來一顆，回到首頁">
@@ -610,7 +610,8 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
             <span class="cap">側拍累積六球人工確認後，用於其他影片。驗證時停用。</span>
             <span id="voice-count" class="cap" role="status"></span><button class="btn small" id="voice-clear" hidden>清除學習紀錄</button></div>
           <div class="cap">確認末拍與套用報分後，各保留最近 500 筆供其他影片使用。</div>
-          <div class="row"><button class="btn small" id="voice-train" hidden>學習本場已核對報分</button></div>
+          <div class="row"><button class="btn small" id="voice-trainTimes" hidden>學習本場已核對起訖</button>
+            <button class="btn small" id="voice-train" hidden>學習本場已核對報分</button></div>
         </div>
         <details id="voice-siteTools" hidden>
           <summary>場地訓練</summary>
@@ -699,7 +700,8 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       <div id="st-ball" hidden>
         <div class="st-between"><strong>球路回看</strong><label><input id="st-trail" type="checkbox" checked> 顯示球路與骨架</label></div>
         <div id="st-ball-result"></div>
-        <div class="row"><button class="btn small" id="st-flight">▶ 末球慢放 0.35×</button>
+        <div class="row"><button class="btn small" id="st-exchange" hidden>▶ 完整回合</button>
+          <button class="btn small" id="st-flight">▶ 末球慢放 0.35×</button>
           <button class="btn small" id="st-bounce">定位最後落點</button>
         </div>
         <div class="cap">青線顯示球路，黃圈標示疑似落點。左右角框顯示末拍附近的球員位置。</div>
@@ -737,7 +739,7 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
       </details>
     </div>
     <div class="card st-stack">
-      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="low">只核對低信心</option><option value="smart">智慧核對順序</option><option value="trace">比分追溯</option><option value="revision">連續判分修正</option><option value="board">翻分牌</option><option value="gesture">裁判手勢</option><option value="swing">疑似揮拍</option><option value="rewind">比分回溯</option><option value="fast">高速球路</option><option value="gap">預測球路</option><option value="priority">優先核對</option><option value="ball">球路與判分不符</option><option value="fault">疑似失誤</option><option value="out">疑似出界</option><option value="net">疑似掛網</option><option value="miss">疑似未接回</option><option value="pair">雙方同框</option><option value="serve">發球側不符</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
+      <div class="st-between"><h2>逐分清單</h2><select id="st-filter" aria-label="核對篩選"><option value="all">全部</option><option value="check">待核對</option><option value="low">只核對低信心</option><option value="smart">智慧核對順序</option><option value="trace">比分追溯</option><option value="revision">連續判分修正</option><option value="board">翻分牌</option><option value="gesture">裁判手勢</option><option value="swing">疑似揮拍</option><option value="rewind">比分回溯</option><option value="recover">補回短球</option><option value="bounds">起訖待查</option><option value="fast">高速球路</option><option value="gap">預測球路</option><option value="priority">優先核對</option><option value="ball">球路與判分不符</option><option value="fault">疑似失誤</option><option value="out">疑似出界</option><option value="net">疑似掛網</option><option value="miss">疑似未接回</option><option value="pair">雙方同框</option><option value="serve">發球側不符</option><option value="conflict">比分衝突</option><option value="call">報分</option><option value="estimate">暫估</option></select></div>
       <div class="cap">＊ 包含暫估及相鄰得分不確定的回合。選一列可直接重聽。</div>
       <div class="st-list" id="st-points"></div>
       <div class="row"><button class="btn small" id="st-csv">下載核對表 CSV</button><button class="btn small" id="st-annot">回到標註</button></div>
@@ -995,28 +997,29 @@ textarea.io{width:100%;min-height:160px;font-family:var(--pp-font-mono);font-siz
 
 <dialog id="st-dialog"><div class="st-stack"><h2>本機製作 MP4</h2><progress id="st-progress" max="1" value="0"></progress><div id="st-percent" class="cap"></div><button class="btn" id="st-cancel">取消輸出</button></div></dialog>
 <script src="vendor/mediabunny-1.66.8.min.js"></script>
-<script src="review.js?v=26"></script>
+<script src="review.js?v=27"></script>
 <script src="mp4.js"></script>
-<script src="voice/court.js?v=26"></script>
-<script src="voice/vision.js?v=26"></script>
-<script src="voice/scene.js?v=26"></script>
-<script src="voice/finish.js?v=26"></script>
-<script src="voice/temporal.js?v=26"></script>
-<script src="voice/ball.js?v=26"></script>
-<script src="voice/point-ai.js?v=26"></script>
-<script src="voice/mandarin.js?v=26"></script>
-<script src="voice/strike.js?v=26"></script>
-<script src="voice/swing.js?v=26"></script>
-<script src="voice/recovery.js?v=26"></script>
-<script src="voice/trace.js?v=26"></script>
-<script src="voice/rally.js?v=26"></script>
-<script src="voice/score.js?v=26"></script>
-<script src="voice/confidence.js?v=26"></script>
-<script src="voice/validation.js?v=26"></script>
-<script src="voice/pose.js?v=26"></script>
-<script src="voice/venue.js?v=26"></script>
-<script src="voice/panel.js?v=26"></script>
-<script src="studio.js?v=26"></script>
+<script src="voice/court.js?v=27"></script>
+<script src="voice/vision.js?v=27"></script>
+<script src="voice/scene.js?v=27"></script>
+<script src="voice/finish.js?v=27"></script>
+<script src="voice/temporal.js?v=27"></script>
+<script src="voice/ball.js?v=27"></script>
+<script src="voice/point-ai.js?v=27"></script>
+<script src="voice/mandarin.js?v=27"></script>
+<script src="voice/strike.js?v=27"></script>
+<script src="voice/swing.js?v=27"></script>
+<script src="voice/recovery.js?v=27"></script>
+<script src="voice/trace.js?v=27"></script>
+<script src="voice/exchange.js?v=27"></script>
+<script src="voice/rally.js?v=27"></script>
+<script src="voice/score.js?v=27"></script>
+<script src="voice/confidence.js?v=27"></script>
+<script src="voice/validation.js?v=27"></script>
+<script src="voice/pose.js?v=27"></script>
+<script src="voice/venue.js?v=27"></script>
+<script src="voice/panel.js?v=27"></script>
+<script src="studio.js?v=27"></script>
 <script>
 (() => {
 'use strict';

@@ -16,7 +16,7 @@ const Confidence=(()=>{
   function force(p){
     const a=p.auto;
     return !!(a&&(a.poseConflict&&!agreement(p)||a.gesture&&!(a.cardStable||a.corroborated)||
-      a.rewind||a.trace||a.unfamiliar||a.timeEdited||a.revision||a.event||a.cluster));
+      a.terminal?.projected||a.terminal?.rescued||a.exchange?.conflict||a.rewind||a.trace||a.unfamiliar||a.timeEdited||a.revision||a.event||a.cluster));
   }
   function sequence(points){
     // Adjacent ambiguous estimates deserve one look even when the
@@ -36,8 +36,11 @@ const Confidence=(()=>{
     let value=Math.min(100,Math.max(0,Number.isFinite(a.support)?100*a.support:0));
     const why=[];
     if(a.rewind)return {score:35,why:['後續比分支持修正，請核對整段']};
+    if(a.exchange?.conflict)return {score:33,why:['不同訊號的回合起訖不一致']};
+    if(a.terminal?.projected)return {score:31,why:['推算可能越過端線，請看原片確認']};
+    if(a.terminal?.rescued)return {score:32,why:['逐幀球路與回合模型補回，請確認是否得分']};
     if(a.terminal){
-      const e=a.terminal,side=p.winner==='me'===a.flight?.meLeft?'left':'right';
+      const e=a.terminal,side=(p.winner==='me')===(a.flight?.meLeft??a.meLeft)?'left':'right';
       const supported=e.strong&&e.side===side&&!a.timeEdited&&!a.poseConflict&&!a.trace&&!a.unfamiliar;
       if(e.x){
         const hint=({miss:'末段未見有效回擊',out:'末拍疑似出界',net:'末拍疑似掛網'})[e.fault];
@@ -104,7 +107,7 @@ const Confidence=(()=>{
     const groups=(opts.judgeSide||visualOnly)?rally.bursts(opts.ball,board||side):[];
     let result=visualOnly&&!opts.times?{points:[],skipped:[]}:decode(raw,opts);
     if(side&&!opts.times&&!opts.locks){
-      const plan=rally.standalone(groups,opts.ball.surface,opts.finishWeights,opts.ball.frames);
+      const plan=rally.standalone(groups,opts.ball.surface,opts.finishWeights,opts.ball.frames,opts.exchange);
       opts.ends=plan.ends;
       if(plan.times.length)result=decode(raw,{...opts,times:plan.times});
       result.skipped=plan.skipped;
@@ -115,6 +118,20 @@ const Confidence=(()=>{
       }));
       if(board)result.skipped=times.map(r=>({...r,event:'missing'}));
       else if(times.length)result=decode(raw,{...opts,times});
+    }
+    // An off-axis view may have audio or an umpire, so a new visual
+    // interval only prompts review. Do not rewrite a score or a manual lock.
+    if(opts.exchange&&!visualOnly&&!opts.times&&!opts.locks){
+      const seen=[...result.points,...result.skipped];
+      for(const b of opts.exchange.bounds){
+        if(b.support<.82||seen.some(p=>Math.abs(p.t_end-b.end)<=2||
+          p.t_start<b.end&&p.t_end>b.start))continue;
+        const paths=opts.exchange.shots.filter(s=>s.path[0].t>=b.start-.3&&s.path.at(-1).t<=b.end+.45);
+        if(paths.length<2||new Set(paths.map(s=>s.dir)).size<2)continue;
+        result.skipped.push({t_start:b.start,t_end:b.end,event:'missing',tag:'boundary'});
+      }
+      result.skipped.sort((a,b)=>a.t_end-b.t_end);
+      result.candidates=result.points.length+result.skipped.length;
     }
     const variants=[];
     let rescue=false;

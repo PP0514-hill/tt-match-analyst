@@ -39,7 +39,12 @@ const FinalStroke=(()=>{
     if(!s||s.half<100||s.depth<12||!g?.shots?.length)return null;
     const {path,dir:d}=g.shots.at(-1);
     if(path.length<3)return null;
-    const a=path[0],z=path.at(-1),p=path.at(-3),dt=(z.t-p.t)*30;
+    const a=path[0],z=path.at(-1);
+    // Keep the velocity baseline close to two 30 Hz frames on native
+    // high-rate tracks. Two adjacent samples at 120 Hz are too close.
+    const p=z.t-path.at(-3).t<.033?
+      path.findLast(q=>z.t-q.t>=.065)||a:path.at(-3);
+    const dt=(z.t-p.t)*30;
     if(dt<1||dt>7)return null;
     const vx=Math.abs(z.x-p.x)/dt,vy=(z.y-p.y)/dt+.8*dt;
     const u=d*z.u/s.half,v=z.v/s.depth,h=d*a.u/s.half;

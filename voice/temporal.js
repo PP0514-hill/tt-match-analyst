@@ -21,7 +21,7 @@ const TemporalBall=(()=>{
     for(const k of [-1,1,-2,2]){
       const row=frames[i+k];if(!row)continue;
       const dt=30*(row[0]-t);
-      if(Math.abs(dt)<.5||Math.abs(dt)>3.3)continue;
+      if(Math.abs(dt)<.19||Math.abs(dt)>3.3)continue;
       for(const b of row[1]){
         const vx=(b.x-p.x)/dt,vy=(b.y-p.y)/dt-.8*dt;
         if(Math.abs(vx)<5||Math.abs(vx)>135||Math.abs(vy)>45)continue;

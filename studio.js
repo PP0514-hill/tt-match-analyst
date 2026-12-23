@@ -216,8 +216,9 @@ function createStudio(app) {
     put('next',low()?'下一顆低信心球 ›':'下一筆待核對 ›');
     const quality=current().voice?.quality;
     const {pose,objects}=current().voice||{};
-    const fast=total(rows,r=>!!r.auto?.ball?.fast);
-    const note=(objects?.temporal?'時序追球 · 補回 '+(objects.temporal.relinked||0)+' 個觀測點。':'')+
+    const fast=total(rows,r=>!!(r.auto?.ball?.fast||r.auto?.ball?.nativeFast));
+    const ex=objects?.exchange;
+    const note=(ex?'逐幀分析 '+ex.decoded+' 幀 · 核對到起訖 '+ex.aligned+' 球 · 補回 '+ex.rescued+' 球。':'')+(objects?.temporal?'時序追球 · 補回 '+(objects.temporal.relinked||0)+' 個觀測點。':'')+
       (quality?.rewound?'回溯修正 '+quality.rewound+' 段。':'')+(fast?'高速球路 '+fast+' 球。':'')+(objects?.detector?'跨場地桌球模型 · '+(objects.sites?'另用 '+objects.sites+' 個本機場地。':''):'')+
       (pose?'骨架揮拍 '+pose.count+' 球，與球路配對 '+pose.linked+' 球。':'');
     put('quality',quality?note+Court.describe(current().voice.court,quality)+'原判 '+quality.n+' 球 · 追蹤到球路 '+quality.seen+' 球 · 發球側符合輪發 '+quality.agree+' / '+quality.clear+' 球。'+
@@ -318,7 +319,7 @@ function createStudio(app) {
     el('ball').hidden=!b;
     if(!b)return;
     const hits=Array.isArray(b.landings)?b.landings:[];
-    const n=Array.isArray(b.paths)?b.paths.length:0;
+    const n=b.nativePaths?.length||(Array.isArray(b.paths)?b.paths.length:0);
     const fault=faults[b.label];
     const label=fault&&b.winner?(b.winner==='me'?'對手':'我方')+'疑似'+fault+(b.used?'':'（僅供回看）'):'末球失誤未判定';
     const last=hits.at(-1);
@@ -329,6 +330,19 @@ function createStudio(app) {
     if(e?.x)el('ball-result').textContent+=
       ' 末段往'+(e.striker==='left'?'右':'左')+'。模型估'+(e.side==='left'?'左':'右')+'側得分。'+
       (e.side!==e.base?'與球路初判不同，請核對。':'');
+    const ex=r.auto?.exchange;
+    const clip=el('exchange');
+    clip.hidden=!ex||!validTime(ex.start)||!validTime(ex.end)||ex.end<=ex.start||!!r.auto.timeEdited;
+    if(!clip.hidden){
+      clip.textContent='▶ 完整回合 '+(ex.end-ex.start).toFixed(1)+' 秒';
+      clip.onclick=()=>{
+        el('trail').checked=true;
+        play([{start:Math.max(0,ex.start-.6),end:Math.min(video.duration,ex.end+.7)}],1);
+      };
+      el('ball-result').textContent+=(ex.recovered?' 已補回，請確認是否得分。':ex.conflict?' 回合起訖不一致，請核對。':'');
+    }
+    if(e?.projected)el('ball-result').textContent+=' 末拍推估可能出界，尚未確認落點。';
+    if(b.nativeFast)el('ball-result').textContent+=' 逐幀高速軌跡 '+b.nativeFast+' 段。';
     if(paired(r))el('ball-result').textContent+=' 已定位雙方球員。';
     el('bounce').disabled=!validTime(last?.t);
     el('bounce').onclick=()=>{
@@ -338,7 +352,8 @@ function createStudio(app) {
     el('flight').onclick=()=>{
       el('trail').checked=true;
       const speed=path=>Math.abs(path.at(-1)[1]-path[0][1])/Math.max(.01,path.at(-1)[0]-path[0][0]);
-      const quick=b.fast&&el('filter').value==='fast'&&Array.isArray(b.paths)&&b.paths
+      const paths=b.nativeFast&&Array.isArray(b.nativePaths)?b.nativePaths:b.paths;
+      const quick=(b.nativeFast||b.fast)&&el('filter').value==='fast'&&Array.isArray(paths)&&paths
         .filter(p=>Array.isArray(p)&&p.length>=3&&p.every(x=>Array.isArray(x)&&x.every(Number.isFinite)))
         .sort((a,z)=>speed(z)-speed(a))[0];
       const t=quick?quick.at(-1)[0]:validTime(b.at)?b.at:r.t_end;
@@ -348,7 +363,7 @@ function createStudio(app) {
   el('trail').onchange=draw;
   const serveMismatch=r=>r.check && r.auto?.view?.clear && r.auto.view.left!==r.auto.view.expectedLeft;
   const paired=r=>Array.isArray(r.auto?.players?.boxes)&&r.auto.players.boxes.length===2&&r.auto.players.boxes.every(Boolean);
-  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.rewind||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,board:!!r.auto?.gesture?.board,gesture:!!r.auto?.gesture&&!r.auto.gesture.board,swing:!!r.auto?.swing,rewind:!!r.auto?.rewind,fast:!!flight(r)?.fast,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,out:flight(r)?.label==='out',net:flight(r)?.label==='net',miss:flight(r)?.label==='miss',pair:paired(r),serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.rewind||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,board:!!r.auto?.gesture?.board,gesture:!!r.auto?.gesture&&!r.auto.gesture.board,swing:!!r.auto?.swing,rewind:!!r.auto?.rewind,fast:!!(flight(r)?.fast||flight(r)?.nativeFast),recover:!!r.auto?.exchange?.recovered,bounds:!!r.auto?.exchange?.conflict,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,out:flight(r)?.label==='out',net:flight(r)?.label==='net',miss:flight(r)?.label==='miss',pair:paired(r),serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(queue()[0]?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -468,7 +483,7 @@ function createStudio(app) {
         if(p.auto){
           voice.learn(p,true);
           p.auto.timeEdited=true;
-          delete p.auto.rewind;delete p.auto.terminal;delete p.auto.players;delete p.auto.cluster;delete p.auto.gesture;delete p.auto.pose;delete p.auto.poseConflict;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
+          delete p.auto.exchange;delete p.auto.meLeft;delete p.auto.rewind;delete p.auto.terminal;delete p.auto.players;delete p.auto.cluster;delete p.auto.gesture;delete p.auto.pose;delete p.auto.poseConflict;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
         }
         delete p.ball;
       }
