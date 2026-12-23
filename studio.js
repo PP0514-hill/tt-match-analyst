@@ -106,6 +106,8 @@ function createStudio(app) {
     if(step==='check'&&el('trail').checked){
       const r=info.rows.find(x=>flight(x)&&x.begin-.45<=P.time&&P.time<=x.t_end+1.1);
       if(r)TableBall.paint(ctx,flight(r),P.time,w,h);
+      const players=info.rows.find(x=>Math.abs(x.auto?.players?.t-P.time)<=.15);
+      if(players)MatchScene.paint(ctx,players.auto.players,P.time,w,h);
       const stroke=info.rows.find(x=>Math.abs(x.auto?.pose?.at-P.time)<=.28);
       if(stroke)StrokePose.paint(ctx,stroke.auto.pose,P.time,w,h);
     }
@@ -323,6 +325,11 @@ function createStudio(app) {
     const detail=last?'最後落點疑似在'+(last.side==='left'?'左':'右')+'半桌':'未看清落點';
     put('ball-result',n?(b.relinked?.length?'藍點為時序補追。':'')+(b.fast?'補追高速球 '+b.fast+' 段 · ':'')+n+' 段軌跡 · '+hits.length+' 個可能落點。'+detail+'，'+label+'。'+
       (b.winner&&b.winner!==r.winner?'球路與目前判分不同，請回看。':''):'此回合沒有可靠軌跡，請依原片核對。');
+    const e=r.auto?.terminal;
+    if(e?.x)el('ball-result').textContent+=
+      ' 末段往'+(e.striker==='left'?'右':'左')+'。模型估'+(e.side==='left'?'左':'右')+'側得分。'+
+      (e.side!==e.base?'與球路初判不同，請核對。':'');
+    if(paired(r))el('ball-result').textContent+=' 已定位雙方球員。';
     el('bounce').disabled=!validTime(last?.t);
     el('bounce').onclick=()=>{
       if(!ready())return toast('請先載入對應原片。');
@@ -340,7 +347,8 @@ function createStudio(app) {
   }
   el('trail').onchange=draw;
   const serveMismatch=r=>r.check && r.auto?.view?.clear && r.auto.view.left!==r.auto.view.expectedLeft;
-  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.rewind||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,board:!!r.auto?.gesture?.board,gesture:!!r.auto?.gesture&&!r.auto.gesture.board,swing:!!r.auto?.swing,rewind:!!r.auto?.rewind,fast:!!flight(r)?.fast,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const paired=r=>Array.isArray(r.auto?.players?.boxes)&&r.auto.players.boxes.length===2&&r.auto.players.boxes.every(Boolean);
+  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.rewind||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,board:!!r.auto?.gesture?.board,gesture:!!r.auto?.gesture&&!r.auto.gesture.board,swing:!!r.auto?.swing,rewind:!!r.auto?.rewind,fast:!!flight(r)?.fast,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,out:flight(r)?.label==='out',net:flight(r)?.label==='net',miss:flight(r)?.label==='miss',pair:paired(r),serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(queue()[0]?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -460,7 +468,7 @@ function createStudio(app) {
         if(p.auto){
           voice.learn(p,true);
           p.auto.timeEdited=true;
-          delete p.auto.rewind;delete p.auto.terminal;delete p.auto.cluster;delete p.auto.gesture;delete p.auto.pose;delete p.auto.poseConflict;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
+          delete p.auto.rewind;delete p.auto.terminal;delete p.auto.players;delete p.auto.cluster;delete p.auto.gesture;delete p.auto.pose;delete p.auto.poseConflict;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
         }
         delete p.ball;
       }
@@ -497,11 +505,12 @@ function createStudio(app) {
   for(const [id,k] of Object.entries({time:'time',use:'call',confirm:'confirmed',flip:'flip',estimate:'estimate'}))el(id).onclick=()=>edit(k);
   el('mark').onclick=()=>{if(ready())el('call').value=P.time.toFixed(2);else toast('請先載入原片。');};
   el('csv').onclick=()=>{
-    const rows=[['局','局內第幾分','回合結束秒數','得分方',...info.names,'依據','報分秒數','待核對','備註','軌跡段數','疑似落點（秒／側）','疑似失誤','球路推測得分方','信心','優先核對','判讀提示','門檻']];
+    const rows=[['局','局內第幾分','回合結束秒數','得分方',...info.names,'依據','報分秒數','待核對','備註','軌跡段數','疑似落點（秒／側）','疑似失誤','球路推測得分方','信心','優先核對','判讀提示','門檻','末段球路起始側','側拍模型得分側','雙方同框']];
     for(const r of info.rows)rows.push([r.game,r.no,r.t_end,info.names[won(r)?0:1],r.after_me,r.after_op,r.status,r.ev.at,r.check?'是':'否',r.note,
       flight(r)?.paths?.length,flight(r)?.landings?.map(h=>h.t+'／'+(h.side==='left'?'左':'右')).join('、'),
       faults[flight(r)?.label]||'',flight(r)?.winner?info.names[flight(r).winner==='me'?0:1]:'',
-      Confidence.rate(r)?.score,Confidence.selected(r,limit())?'是':'否',Confidence.rate(r)?.why.join('、'),limit()]);
+      Confidence.rate(r)?.score,Confidence.selected(r,limit())?'是':'否',Confidence.rate(r)?.why.join('、'),limit(),
+      r.auto?.terminal?.striker||'',r.auto?.terminal?.x?r.auto.terminal.side:'',r.auto?.players?(paired(r)?'是':'否'):'']);
     app.saveBlob(stem()+'-核對表.csv',csvText(rows),'text/csv');
   };
 
@@ -534,6 +543,9 @@ function createStudio(app) {
       ds.map(x=>'<div><div class="st-between"><strong>'+esc(describe(x.m))+'</strong><b>'+x.d.gm+'–'+x.d.go+'</b></div><div class="st-games">'+
         x.d.games.map(g=>'<span class="'+(g.winner==='me'?'win':'')+'">'+g.me+'–'+g.op+'</span>').join('')+
         (x.d.a+x.d.b?'<span>進行中 '+x.d.a+'–'+x.d.b+'</span>':'')+'</div></div>').join('')+
+      (rs.some(r=>flight(r)?.label)?'<h3>末拍線索</h3><p>'+
+        Object.entries(faults).map(([k,name])=>'疑似'+name+' '+total(rs,r=>flight(r)?.label===k)+' 球').join('　·　')+
+        '</p><p class="cap">依畫面推估，可能包含對手失誤。可在逐分清單依類型篩選回看。</p>':'')+
       '<h3>值得回看的回合</h3>'+
       (openings.length?'<p>首局前四分拿下 '+total(openings,won)+' / '+openings.length+' 分。'+(other.length?'其他局開局得分率為 '+rate(other)+'。':'')+'</p>':'')+
       (losses[0]?.run>=3?'<p>最長連失 '+losses[0].run+' 分。可從精華選單回看連失分，檢查第一拍和回球選擇。</p>':'')+

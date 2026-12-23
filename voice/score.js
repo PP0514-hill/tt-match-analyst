@@ -273,7 +273,7 @@ const TableVoice=(()=>{
             // game boundaries easily reverse a clear fault supported by motion.
             const corroborated=opts.profileSide&&sign.strong&&
               (sign.side==='left'?r.left:-r.left)>0;
-            const weight=sign.board||corroborated?15:6;
+            const weight=sign.x?3+(sign.margin-50)*.16:sign.board||corroborated?15:6;
             value+=mine===(w==='me')?weight:-weight;
           }
           add(p,w,end?0:a,end?0:b,p.gm+(end&&a>b),p.go+(end&&b>a),take+value);
@@ -310,6 +310,15 @@ const TableVoice=(()=>{
         const conflict=view?.clear&&view.left!==view.expectedLeft;
         const evidence=r.track?ball.summary(r.track,leftIsMe(p,opts)):null;
         if(opts.ai&&evidence)evidence.used=!!r.x&&!!r.left;
+        const terminal=opts.ends?.[i];
+        if(terminal?.x&&evidence){
+          // A side view cannot use the baseline geometry of an oblique view.
+          evidence.landings=terminal.hits;
+          evidence.label=terminal.fault;
+          evidence.at=terminal.at;
+          evidence.winner=terminal.fault?((terminal.side==='left')===leftIsMe(p,opts)?'me':'op'):null;
+          evidence.used=!!terminal.fault;
+        }
         const strong=(!evidence?.winner||evidence.winner===w)&&!conflict&&direct&&probability>=.8&&audio.level>=.75;
         points.push({t_start:r.t_start,t_end:r.t_end,winner:w,end_type:null,reason:null,note:'',rally:null,
           review:{kind:strong?'automatic':'estimate',game,a,b,at},

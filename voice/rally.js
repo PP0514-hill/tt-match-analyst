@@ -2,6 +2,7 @@
 // identifiers are used here. A physical side stays fixed when players swap.
 const Rally=(()=>{
   const ball=typeof module!=='undefined'?require('./ball.js'):TableBall;
+  const finish=typeof module!=='undefined'?require('./finish.js'):FinalStroke;
   const round=t=>+t.toFixed(3);
   function bursts(data,side=false){
     const groups=[];
@@ -98,7 +99,7 @@ const Rally=(()=>{
     return counts;
   }
   const tags={let:'疑似重發',short:'短球待查',warm:'疑似熱身',pickup:'疑似撿球或送球',background:'疑似鄰桌干擾',overlap:'與計分回合重疊',unclear:'證據不足'};
-  function standalone(groups,surface){
+  function standalone(groups,surface,weights=null,frames=[]){
     const rallies=[],skipped=[],times=[],ends=[];
     for(const g of groups){
       const tail=rallies.at(-1);
@@ -136,8 +137,9 @@ const Rally=(()=>{
       if(g.turns===1&&g.shots.length<=3&&full.size<2&&reason==='unknown'&&g.end-g.begin<2.2){
         skipped.push({...range,event:'missing',tag:'short'});continue;
       }
-      ends.push({side:net||out?to:from,reason,at:g.end,turns:g.turns,
-        strong:!!surface&&path.length>=5&&g.turns>=2&&(bounce||out&&dist>extent||net&&Math.abs(dist)<32)});
+      const terminal={side:net||out?to:from,reason,at:g.end,turns:g.turns,
+        strong:!!surface&&path.length>=5&&g.turns>=2&&(bounce||out&&dist>extent||net&&Math.abs(dist)<32)};
+      ends.push(weights?finish.infer(g,surface,terminal,frames,weights):terminal);
       times.push(range);
     }
     return {times,ends,skipped};

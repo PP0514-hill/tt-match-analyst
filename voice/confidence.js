@@ -39,6 +39,11 @@ const Confidence=(()=>{
     if(a.terminal){
       const e=a.terminal,side=p.winner==='me'===a.flight?.meLeft?'left':'right';
       const supported=e.strong&&e.side===side&&!a.timeEdited&&!a.poseConflict&&!a.trace&&!a.unfamiliar;
+      if(e.x){
+        const hint=({miss:'末段未見有效回擊',out:'末拍疑似出界',net:'末拍疑似掛網'})[e.fault];
+        return {score:supported?68:Math.min(36,Math.round(value)),
+          why:[hint||'末拍落點不明',e.side!==side?'模型與累計比分衝突':e.side!==e.base?'跨場模型與初判不同':supported?'兩項球路證據吻合':'請慢看末拍']};
+      }
       const reason=({net:'球路止於網前',long:'疑似越過端線',bounce:'對側有反彈',unknown:'末拍後未見明確落點'})[e.reason];
       return {score:supported?68:Math.min(36,Math.round(value)),why:[reason||'側拍球路',supported?'有連續來回與末拍支持':'無分牌，請核對末拍']};
     }
@@ -99,7 +104,7 @@ const Confidence=(()=>{
     const groups=(opts.judgeSide||visualOnly)?rally.bursts(opts.ball,board||side):[];
     let result=visualOnly&&!opts.times?{points:[],skipped:[]}:decode(raw,opts);
     if(side&&!opts.times&&!opts.locks){
-      const plan=rally.standalone(groups,opts.ball.surface);
+      const plan=rally.standalone(groups,opts.ball.surface,opts.finishWeights,opts.ball.frames);
       opts.ends=plan.ends;
       if(plan.times.length)result=decode(raw,{...opts,times:plan.times});
       result.skipped=plan.skipped;

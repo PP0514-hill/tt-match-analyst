@@ -1,10 +1,11 @@
 // Sparse, local BlazePose inference. Never use face landmarks or infer identity.
 // Each body is expressed in the original camera's normalized 960 x 540 frame.
 const StrokePose=(()=>{
+  const scene=typeof module==='undefined'?MatchScene:require('./scene.js');
   const joints=[11,12,13,14,15,16,23,24,25,26,27,28];
   const bones=[[0,1],[0,2],[2,4],[1,3],[3,5],[0,6],[1,7],[6,7],[6,8],[8,10],[7,9],[9,11]];
   const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-  function bodies(poses,mid=480){
+  function bodies(poses,mid=480,table=null){
     const best=[null,null];
     for(const raw of poses){
       const xy=joints.map(i=>{
@@ -17,7 +18,8 @@ const StrokePose=(()=>{
       const scale=distance(hip,shoulder),cx=(hip[0]+shoulder[0])/2;
       if(scale<38||hip[1]-shoulder[1]<22||Math.abs(cx-mid)<68)continue;
       const i=Number(cx>mid);
-      if(!best[i]||best[i].scale<scale)best[i]={xy,scale};
+      const rank=scene.rank(cx,hip,scale,i,table);
+      if(rank&&(!best[i]||best[i].rank<rank))best[i]={xy,scale,rank};
     }
     return best;
   }
@@ -51,7 +53,7 @@ const StrokePose=(()=>{
     }
     return best;
   }
-  async function inspect(file,result,signal,progress,center){
+  async function inspect(file,result,signal,progress,center,table=null,anchors=null){
     const B=window.Mediabunny;
     const {FilesetResolver,PoseLandmarker}=await import('../vendor/pose/vision_bundle.mjs');
     const files=await FilesetResolver.forVisionTasks('vendor/pose/wasm');
@@ -75,25 +77,29 @@ const StrokePose=(()=>{
         }
       }
       targets.sort((a,b)=>a.t-b.t);
-      let i=0,seen=0,count=0,linked=0;
+      let i=0,seen=0,count=0,linked=0,pairs=0;
       for await(const frame of new B.VideoSampleSink(track).samplesAtTimestamps(targets.map(x=>x.t))){
         const item=targets[i++];
         try{
           signal.throwIfAborted();
           if(!frame)continue;
           frame.draw(ctx,0,0,640,360);
-          const people=bodies(model.detect(canvas).landmarks,center);
+          const main=scene.at(table,anchors,frame.timestamp),mid=main?.x||center;
+          const people=bodies(model.detect(canvas).landmarks,mid,main);
           // A smaller far-side player can be missed beside the foreground
           // player. Look once more inside the far half, preserving aspect.
-          if(!people[1]&&center>=380&&center<=600){
-            const left=center-36,scale=1.65,top=72;
+          if(!people[1]&&(main?.multi||mid>=380&&mid<=600)){
+            const scale=main?.multi?2.35:1.65;
+            const left=main?.multi?Math.min(960-960/scale,Math.max(0,mid+main.half-480/scale)):mid-36;
+            const top=main?.multi?Math.max(0,main.y-54-270/scale):72;
             frame.draw(ctx,-left*scale*2/3,-top*scale*2/3,640*scale,360*scale);
             const far=model.detect(canvas).landmarks.map(body=>body.map(p=>({
               x:p.x/scale+left/960,y:p.y/scale+top/540,visibility:p.visibility
             })));
-            people[1]=bodies(far,center)[1];
+            people[1]=bodies(far,mid,main)[1];
           }
           if(people.some(Boolean))seen++;
+          if(people.every(Boolean))pairs++;
           item.frames.push([+frame.timestamp.toFixed(3),...people]);
           if(i%12===0){progress(i/targets.length);await new Promise(resolve=>setTimeout(resolve,0));}
         }finally{frame?.close();}
@@ -102,6 +108,8 @@ const StrokePose=(()=>{
       for(const {row,frames} of targets){
         if(done.has(row))continue;
         done.add(row);
+        const players=scene.boxes(frames,row.t_end);
+        if(players)(row.auto||row).players=players;
         const stroke=action(frames,row.auto?.ball);
         if(!stroke)continue;
         delete stroke.value;
@@ -115,7 +123,7 @@ const StrokePose=(()=>{
             row.auto.poseConflict=true;
         }else row.stroke={at:stroke.at,side:stroke.side};
       }
-      return {version:1,frames:i,seen,count,linked};
+      return {version:2,frames:i,seen,count,linked,pairs};
     }finally{model.close();input.dispose();}
   }
   function paint(ctx,p,t,w,h){

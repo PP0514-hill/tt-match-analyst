@@ -171,7 +171,7 @@ const Court=(()=>{
     canvas.width=480;canvas.height=270;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
     const info={mode:manual?'manual':'unknown',samples:0,found:0,removed:0,remote:0,multi,judge};
-    const reference=[],rows=[];
+    const reference=[],rows=[],anchors=[];
     let last=-Infinity,seen=-Infinity,pose=null,center=null,crowded=multi||judge;
     return {
       read(sample){
@@ -184,6 +184,8 @@ const Court=(()=>{
         const next=multi?lock(candidate):candidate;
         if(next){
           pose=next;seen=t;info.found++;
+          if(multi&&(!anchors.length||t-anchors.at(-1)[0]>=.48))
+            anchors.push([+t.toFixed(3),2*pose.x-52,2*pose.y]);
           if(!info.origin){
             info.origin=pose;
             // Freeze translation for the motion model, keep tracking the mask.
@@ -213,12 +215,12 @@ const Court=(()=>{
         if(multi&&center&&lanes.remote(x-offset.x,y-offset.y,{x:pose.x*2,y:pose.y*2}))return false;
         return !center||!crowded||x>=center.x-470&&x<=center.x+295&&y>=center.y-210;
       },
-      finish(){return {...info,signals:peaks(rows)};}
+      finish(){return {...info,...(multi?{anchors}:{}),signals:peaks(rows)};}
     };
   }
   function describe(c,q){
     if(!c)return '';
-    if(c.mode==='side')return c.surface?'側拍桌面已定位。':'桌面不清，請核對片段。';
+    if(c.mode==='side')return c.surface?(c.automatic?'自動辨識為側拍，已定位主桌。':'側拍桌面已定位。'):'桌面不清，請核對片段。';
     if(c.mode==='board')return '翻分牌變化 '+(c.signals?.length||0)+' 次。';
     const status=c.mode==='manual'?'手動校正':c.mode==='auto'?'自動校正':'未定位，沿用原鏡位';
     return status+' · 找到桌角 '+Math.round(c.found*100/Math.max(1,c.samples))+'% 取樣，排除 '+c.removed+' 個場外候選點。'+
