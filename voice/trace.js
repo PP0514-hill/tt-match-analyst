@@ -51,6 +51,69 @@ const ScoreTrace=(()=>{
       p.auto.direct=h[0]===u&&h[1]===w;
     }
   }
+  // Walk back from a later verified score or game end. Compare exchanges
+  // that preserve this endpoint, game boundaries and the service schedule.
+  // Changing two winners can affect every intervening cumulative score.
+  function rewind(points,locks=[],best=5){
+    const anchored=p=>p?.auto?.direct&&p.auto.callLevel>=.72;
+    const finish=v=>Math.max(v.a,v.b)>=11&&Math.abs(v.a-v.b)>=2;
+    const heard=(p,a,b)=>{
+      const h=p.auto.heard,[x,y]=ordered(p.auto,a,b);
+      return h?.length===2&&h[0]===x&&h[1]===y;
+    };
+    let count=0;
+    for(let end=points.length-1;end>=2;end--){
+      const q=points[end],r=q.review;
+      if(!r||!q.auto||!(anchored(q)||finish(r)||locks?.[end]))continue;
+      const choices=[];
+      for(let i=Math.max(0,end-5);i<end;i++)for(let j=i+1;j<=end;j++){
+        const a=points[i],b=points[j];
+        if(a.winner===b.winner)continue;
+        let gain=0,votes=0,physical=0,ok=true;
+        const d=a.winner==='me'?-1:1;
+        for(let k=i;k<=end;k++){
+          const p=points[k],m=p.auto,v=p.review;
+          if(!m||!v||v.game!==r.game||m.gesture||m.terminal||m.revision||m.rewind||
+            m.timeEdited||m.event||k<=j&&(locks?.[k]||!p.unsure||['call','confirmed','manual'].includes(v.kind))){ok=false;break;}
+          if(k<j){
+            const x=v.a+d,y=v.b-d;
+            if(x<0||y<0||finish({a:x,b:y})||finish(v)||anchored(p)||
+              (best===v.game&&(Math.max(x,y)>=5)!==(Math.max(v.a,v.b)>=5))){ok=false;break;}
+            if(m.callLevel>=.64&&heard(p,x,y)){votes++;gain+=m.callLevel*2;}
+            if(m.direct)gain-=1;
+          }
+          if(k===i||k===j){
+            const f=m.flight;
+            if(f&&Math.abs(f.left)>.55){
+              const contrary=((f.left>0)===f.meLeft)!==(p.winner==='me');
+              if(contrary)physical++;
+              gain+=(contrary?1:-1)*Math.min(1.5,Math.abs(f.left));
+            }
+            if(m.view?.clear&&m.view.left!==m.view.expectedLeft){ok=false;break;}
+            gain-=Math.max(0,(m.support-.65)*3);
+          }
+        }
+        if(ok&&votes&&physical&&(votes>1||physical>1)&&gain>=2.7)choices.push({i,j,gain,d});
+      }
+      choices.sort((a,b)=>b.gain-a.gain);
+      if(!choices.length||choices[1]&&choices[0].gain-choices[1].gain<1.25)continue;
+      const {i,j,d,gain}=choices[0];
+      for(let k=i;k<=j;k++){
+        const p=points[k],v=p.review,m=p.auto;
+        m.rewind={from:points[i].t_end,to:q.t_end,before:[v.a,v.b],anchor:[r.a,r.b],margin:+gain.toFixed(2)};
+        if(k<j){v.a+=d;v.b-=d;}
+        if(k===i||k===j){
+          m.revision={reason:'sequence',before:p.winner,peer:points[k===i?j:i].t_end};
+          p.winner=p.winner==='me'?'op':'me';
+        }
+        m.direct=heard(p,v.a,v.b);
+        m.support=Math.min(.5,m.support);
+        v.kind='estimate';p.unsure=true;
+      }
+      count++;end=i;
+    }
+    return count;
+  }
   function mark(points,locks){
     // A disagreement at a change of ends can persist even if a later
     // cumulative score agrees. Queue the sequence, without changing it.
@@ -131,6 +194,6 @@ const ScoreTrace=(()=>{
     const risky=skipped>n||n<8||seen<.55*n||clear.length<.5*n||agree<.75*clear.length;
     return {n,seen,clear:clear.length,agree,risky};
   }
-  return {balance,reconcile,mark,quality,recover,conflicts};
+  return {balance,reconcile,rewind,mark,quality,recover,conflicts};
 })();
 if(typeof module!=='undefined')module.exports=ScoreTrace;

@@ -16,7 +16,7 @@ const Confidence=(()=>{
   function force(p){
     const a=p.auto;
     return !!(a&&(a.poseConflict&&!agreement(p)||a.gesture&&!(a.cardStable||a.corroborated)||
-      a.trace||a.unfamiliar||a.timeEdited||a.revision||a.event||a.cluster));
+      a.rewind||a.trace||a.unfamiliar||a.timeEdited||a.revision||a.event||a.cluster));
   }
   function sequence(points){
     // Adjacent ambiguous estimates deserve one look even when the
@@ -35,6 +35,7 @@ const Confidence=(()=>{
     if(!a)return null;
     let value=Math.min(100,Math.max(0,Number.isFinite(a.support)?100*a.support:0));
     const why=[];
+    if(a.rewind)return {score:35,why:['後續比分支持修正，請核對整段']};
     if(a.terminal){
       const e=a.terminal,side=p.winner==='me'===a.flight?.meLeft?'left':'right';
       const supported=e.strong&&e.side===side&&!a.timeEdited&&!a.poseConflict&&!a.trace&&!a.unfamiliar;
@@ -180,10 +181,14 @@ const Confidence=(()=>{
         variants.push(decode(raw,{...common,...variant}).points);
       }
     }
+    const rewound=opts.trace&&!opts.silent&&!opts.judgeSide?
+      trace.rewind(result.points,opts.locks,opts.best_of):0;
     annotate(result.points,variants);
     if(opts.swing&&opts.trace){
       trace.mark(result.points,opts.locks);
       result.quality=trace.quality(result.points,result.skipped.length);
+      result.quality.rewound=rewound;
+      result.quality.exclusions=rally.classify(result,opts);
       if(opts.silent&&!board)result.quality.risky=true;
       if(opts.judgeSide)Object.assign(result.quality,{risky:!board||result.points.length<5||
         result.skipped.length>result.points.length*.35||result.points.filter(p=>p.auto.gesture?.flights).length<.7*result.points.length,gestureTiming:!!opts.gestureTiming,gestures:result.points.filter(p=>p.auto.gesture).length});

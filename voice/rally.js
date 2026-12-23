@@ -46,8 +46,12 @@ const Rally=(()=>{
       const tail=uncertainTail?Math.min(1.6,(expected-g.end)/2):.14;
       const t_end=round(Math.max(prev+.15,usable?Math.min(s.at-.08,g.end+tail):expected));
       const t_start=round(Math.max(0,prev?prev+.05:0,usable?Math.min(g.begin-.45,t_end-1):t_end-5));
+      // A slow card change may follow a partial flight with no return.
+      // Keep the delayed estimate only with a visible path and a strong
+      // change on one card. It remains in the manual queue.
+      const delayedCard=board&&!usable&&s.power>=26&&g?.shots.some(({path})=>path.length>=5);
       prev=t_end;
-      return {t_start,t_end,group:usable?g:null,signal:{...s,...(board&&uncertainTail?{occluded:true}:{}),flights:usable?g.shots.length:0,turns:usable?g.turns:0}};
+      return {t_start,t_end,group:usable?g:null,signal:{...s,...(delayedCard?{partial:true}:{}),...(board&&(uncertainTail||delayedCard)?{occluded:true}:{}),flights:usable?g.shots.length:0,turns:usable?g.turns:0}};
     });
   }
   // Between games the scorer flips multiple cards back to zero.
@@ -55,6 +59,45 @@ const Rally=(()=>{
   // excluded signals in court.signals for the unpaired review queue.
   // Fixed side camera with no scoring device. A short reversal near the
   // same baseline is usually one fragmented flight, not a new rally.
+  // Split around gaps, not file timestamps. Repeated regular exchanges
+  // before the first competitive rally are candidates for warm-up.
+  // A serve often starts with a steep descent on the striker's own
+  // half, then continues in the same direction across the net.
+  function hasServe(g,surface){
+    if(!surface||g.shots.length<2)return false;
+    const [a,b]=g.shots,start=a.path[0],bounce=a.path.at(-1);
+    return a.dir===b.dir&&a.dir*start.u< -surface.half&&a.dir*bounce.u<0&&
+      bounce.y-start.y>.45*surface.depth&&b.dir*b.path.at(-1).u>0;
+  }
+  function warmups(rallies,surface){
+    const marks=new Set();
+    for(let i=0;i<rallies.length;i++){
+      const g=rallies[i];
+      if(hasServe(g,surface))break;
+      if(g.turns<2&&g.shots.length<3)continue;
+      const span=g.end-g.begin;
+      if(g.turns<5||g.turns/Math.max(.1,span)<1.65)break;
+      const next=rallies.slice(i+1,i+4).find(x=>x.turns>=2);
+      if(!marks.size&&(!next||next.turns<6||next.turns/(next.end-next.begin)<1.6))break;
+      marks.add(g);
+    }
+    return marks;
+  }
+  function classify(result,opts){
+    const counts={};
+    for(const r of result.skipped){
+      const shots=opts.ball?.edges?.length&&opts.ball.frames?.length?ball.trace(opts.ball,r).filter(s=>s.path[0].t>=r.t_start-.1&&s.path.at(-1).t<=r.t_end+.25):[];
+      const crosses=shots.filter(s=>s.path[0].u*s.path.at(-1).u<0).length;
+      const close=result.points.some(p=>p.t_start<r.t_end&&p.t_end>r.t_start);
+      const tag=r.tag||(r.event==='repeat'?'let':r.event==='missing'?'short':
+        close?'overlap':!shots.length&&opts.multi?'background':
+        crosses===0&&shots.length<=1&&r.t_end-r.t_start<2.5?'pickup':'unclear');
+      counts[tag]=(counts[tag]||0)+1;
+      r.tag=tag;r.crosses=crosses;
+    }
+    return counts;
+  }
+  const tags={let:'疑似重發',short:'短球待查',warm:'疑似熱身',pickup:'疑似撿球或送球',background:'疑似鄰桌干擾',overlap:'與計分回合重疊',unclear:'證據不足'};
   function standalone(groups,surface){
     const rallies=[],skipped=[],times=[],ends=[];
     for(const g of groups){
@@ -63,11 +106,13 @@ const Rally=(()=>{
         tail.shots.push(...g.shots);tail.end=g.end;tail.turns+=1+g.turns;
       }else rallies.push({...g,shots:g.shots.slice()});
     }
+    const warm=warmups(rallies,surface);
     for(const g of rallies){
       const last=g.shots.at(-1),path=last.path,z=path.at(-1),prev=path.at(-2);
       const dir=last.dir,dist=z.u*dir,extent=surface?.half||245,depth=surface?.depth||76;
       const range={t_start:round(Math.max(0,g.begin-.38)),t_end:round(g.end)};
-      if(!g.turns&&g.shots.length<3){
+      if(warm.has(g)){skipped.push({...range,event:'other',tag:'warm'});continue;}
+      if(!g.turns){
         skipped.push({...range,event:'missing'});continue;
       }
       // Table contact needs three observed points. A predicted position or
@@ -84,6 +129,13 @@ const Rally=(()=>{
         (z.v>=-depth*.42||dist>extent*1.13);
       const from=dir===1?'left':'right',to=dir===1?'right':'left';
       const reason=bounce?'bounce':net?'net':out?'long':'unknown';
+      // Two long opposite crossings support a short serve-and-return
+      // even without a visible terminal fault. Do not reject by length alone.
+      const full=new Set(g.shots.filter(s=>s.path[0].u*s.path.at(-1).u<0&&
+        Math.abs(s.path[0].u-s.path.at(-1).u)>1.4*extent).map(s=>s.dir));
+      if(g.turns===1&&g.shots.length<=3&&full.size<2&&reason==='unknown'&&g.end-g.begin<2.2){
+        skipped.push({...range,event:'missing',tag:'short'});continue;
+      }
       ends.push({side:net||out?to:from,reason,at:g.end,turns:g.turns,
         strong:!!surface&&path.length>=5&&g.turns>=2&&(bounce||out&&dist>extent||net&&Math.abs(dist)<32)});
       times.push(range);
@@ -93,6 +145,7 @@ const Rally=(()=>{
   function played(rows){
     let left=0,right=0,waiting=true;
     return rows.filter(({signal:s,t_end})=>{
+      if(s.board&&!s.flights&&!s.partial)return false;
       if(waiting&&!s.turns&&s.flights<2&&!(s.flights&&s.power>=24))return false;
       if(t_end<.5&&!s.flights)return false;
       s.side==='left'?left++:right++;
@@ -154,6 +207,6 @@ const Rally=(()=>{
       finish(){return flips(rows);}
     };
   }
-  return {standalone,flips,reader,align,bursts,played};
+  return {hasServe,warmups,classify,tags,standalone,flips,reader,align,bursts,played};
 })();
 if(typeof module!=='undefined')module.exports=Rally;

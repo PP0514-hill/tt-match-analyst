@@ -392,6 +392,12 @@ const TableBall=(()=>{
       }
       ctx.restore();
     }
+    if(Array.isArray(ball.relinked))for(const dot of ball.relinked){
+      if(!Array.isArray(dot)||dot.length!==3||!dot.every(Number.isFinite))continue;
+      const [t,x,y]=dot;
+      if(time<t-.02||time>t+.32)continue;
+      ctx.fillStyle='#60d4ff';ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();
+    }
     for(const h of ball.landings){
       if(!h||![h.t,h.x,h.y].every(Number.isFinite)||time<h.t-.03||time>h.t+.6)continue;
       ctx.beginPath();ctx.ellipse(h.x,h.y+4,14,6,0,0,Math.PI*2);
