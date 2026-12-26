@@ -218,7 +218,8 @@ function createStudio(app) {
     const {pose,objects}=current().voice||{};
     const fast=total(rows,r=>!!(r.auto?.ball?.fast||r.auto?.ball?.nativeFast));
     const ex=objects?.exchange;
-    const note=(ex?'逐幀分析 '+ex.decoded+' 幀 · 核對到起訖 '+ex.aligned+' 球 · 補回 '+ex.rescued+' 球。':'')+(objects?.temporal?'時序追球 · 補回 '+(objects.temporal.relinked||0)+' 個觀測點。':'')+
+    const dd=objects?.decision;
+    const note=(dd?'末拍落點 '+dd.landings+' 球 · 另列未計分 '+dd.screened+' 段。':'')+(ex?'逐幀分析 '+ex.decoded+' 幀 · 核對到起訖 '+ex.aligned+' 球 · 補回 '+ex.rescued+' 球。':'')+(objects?.temporal?'時序追球 · 補回 '+(objects.temporal.relinked||0)+' 個觀測點。':'')+
       (quality?.rewound?'回溯修正 '+quality.rewound+' 段。':'')+(fast?'高速球路 '+fast+' 球。':'')+(objects?.detector?'跨場地桌球模型 · '+(objects.sites?'另用 '+objects.sites+' 個本機場地。':''):'')+
       (pose?'骨架揮拍 '+pose.count+' 球，與球路配對 '+pose.linked+' 球。':'');
     put('quality',quality?note+Court.describe(current().voice.court,quality)+'原判 '+quality.n+' 球 · 追蹤到球路 '+quality.seen+' 球 · 發球側符合輪發 '+quality.agree+' / '+quality.clear+' 球。'+
@@ -314,7 +315,66 @@ function createStudio(app) {
   };
   const ballMismatch=r=>flight(r)?.winner&&flight(r).winner!==r.winner;
   const faults={out:'出界',net:'掛網',miss:'未接回'};
+  // Orthographic display in metres. Height exaggeration is for the
+  // thumbnail only. The dimension inferred from a single bounce is fixed.
+  function elevation(ctx,a){
+    const project=([x,y,z=0])=>[37+77*x+24*y,154-8*x-43*y-150*z];
+    function line(vertices,stroke,weight=2,fill=null){
+      ctx.beginPath();
+      vertices.forEach((v,i)=>ctx[i?'lineTo':'moveTo'](...project(v)));
+      if(fill){ctx.closePath();ctx.fillStyle=fill;ctx.fill();}
+      ctx.lineWidth=weight;ctx.strokeStyle=stroke;ctx.stroke();
+    }
+    ctx.clearRect(0,0,300,182);
+    line([[0,0],[2.74,0],[2.74,1.525],[0,1.525]],'#153c35',3,'#174940');
+    line([[0,.7625],[2.74,.7625]],'#d5e3da');
+    line([[1.37,0],[1.37,1.525],[1.37,1.525,.1525],[1.37,0,.1525]],'#849e93',2,'#96b1a888');
+    const path=a.track.slice(0,14).filter(p=>Array.isArray(p)&&p.length===5&&p.every(Number.isFinite)).map(p=>p.slice(1));
+    line(path.map(([x,y])=>[x,y]),'#89ac9e',2);
+    line(path,'#ec8b14',4);
+    ctx.beginPath();ctx.arc(...project([a.x,a.y,.02]),6,0,Math.PI*2);ctx.fillStyle='#ffcf4a';ctx.fill();
+  }
+  let raised=false;
+  // A small court in table coordinates. Raw image coordinates and estimates
+  // are deliberately separate: this jumps to the measured frame only.
+  function landingCard(r){
+    const button=el('arc'),a=r.auto?.arc;
+    button.hidden=true;button.onclick=null;el('arcView').hidden=true;el('facing').onclick=null;
+    if(!a||r.auto.timeEdited||![a.x,a.y,a.t,a.uncertainty].every(Number.isFinite)||
+        a.x<0||a.x>2.74||a.y<0||a.y>1.525||a.t<0)return;
+    const ctx=button.querySelector('canvas').getContext('2d');
+    const x=13+100*a.x,y=167-100*a.y;
+    ctx.clearRect(0,0,300,182);
+    ctx.fillStyle='#174940';ctx.fillRect(10,11,280,160);
+    ctx.strokeStyle='#e0eee8';ctx.lineWidth=2;ctx.strokeRect(13,14.5,274,152.5);
+    ctx.beginPath();ctx.moveTo(13,91);ctx.lineTo(287,91);ctx.stroke();
+    ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(150,6);ctx.lineTo(150,176);ctx.stroke();
+    ctx.fillStyle='#ffc24247';ctx.beginPath();ctx.arc(x,y,Math.max(10,Math.min(42,a.uncertainty*100)),0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ffbe40';ctx.strokeStyle='#30291c';ctx.lineWidth=2;ctx.beginPath();
+    ctx.arc(x,y,7,0,Math.PI*2);ctx.fill();ctx.stroke();
+    const side=a.view==='side'?(a.x<1.37?'左半桌':'右半桌'):(a.x<1.37?'近台':'遠台');
+    const cm=Math.round(100*Math.min(a.x,2.74-a.x));
+    button.querySelector('span').textContent=side+' · 距端線約 '+cm+' 公分'+
+      (a.edge?'，可能擦邊':'')+'。點圖回看推估落點';
+    if(Array.isArray(a.track)&&a.track.length>1){
+      el('arcView').hidden=false;
+      const toggle=el('facing');
+      toggle.setAttribute('aria-pressed',String(raised));
+      toggle.textContent=raised?'看俯視圖':'看立體球路';
+      toggle.onclick=()=>{raised=!raised;landingCard(r);};
+      if(raised){
+        elevation(ctx,a);
+        button.querySelector('span').textContent=side+' · 高度放大示意，深度依落點估計。點圖回看';
+      }
+    }
+    button.hidden=false;
+    button.onclick=()=>{
+      if(!ready())return toast('請先載入對應原片。');
+      stop();video.pause();el('trail').checked=true;video.currentTime=Math.min(video.duration,a.t);
+    };
+  }
   function ballDetail(r){
+    landingCard(r);
     const b=flight(r);
     el('ball').hidden=!b;
     if(!b)return;
@@ -341,6 +401,10 @@ function createStudio(app) {
       };
       el('ball-result').textContent+=(ex.recovered?' 已補回，請確認是否得分。':ex.conflict?' 回合起訖不一致，請核對。':'');
     }
+    if(e?.separated)el('ball-result').textContent+=' 送球已另列未計分。';
+    if(e?.adjusted)el('ball-result').textContent+=' 空間推估與原判有分歧。';
+    if(r.auto?.assessment&&r.auto.assessment.kind!=='play')
+      el('ball-result').textContent+=' 可能不是完整回合。';
     if(e?.projected)el('ball-result').textContent+=' 末拍推估可能出界，尚未確認落點。';
     if(b.nativeFast)el('ball-result').textContent+=' 逐幀高速軌跡 '+b.nativeFast+' 段。';
     if(paired(r))el('ball-result').textContent+=' 已定位雙方球員。';
@@ -363,7 +427,7 @@ function createStudio(app) {
   el('trail').onchange=draw;
   const serveMismatch=r=>r.check && r.auto?.view?.clear && r.auto.view.left!==r.auto.view.expectedLeft;
   const paired=r=>Array.isArray(r.auto?.players?.boxes)&&r.auto.players.boxes.length===2&&r.auto.players.boxes.every(Boolean);
-  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.rewind||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,board:!!r.auto?.gesture?.board,gesture:!!r.auto?.gesture&&!r.auto.gesture.board,swing:!!r.auto?.swing,rewind:!!r.auto?.rewind,fast:!!(flight(r)?.fast||flight(r)?.nativeFast),recover:!!r.auto?.exchange?.recovered,bounds:!!r.auto?.exchange?.conflict,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,out:flight(r)?.label==='out',net:flight(r)?.label==='net',miss:flight(r)?.label==='miss',pair:paired(r),serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
+  const fits=r=>({all:true,low:Confidence.selected(r,limit()),smart:r.check,trace:!!(r.backtrack||r.auto?.rewind||r.auto?.trace||r.auto?.revision),revision:!!r.auto?.revision,board:!!r.auto?.gesture?.board,gesture:!!r.auto?.gesture&&!r.auto.gesture.board,swing:!!r.auto?.swing,rewind:!!r.auto?.rewind,fast:!!(flight(r)?.fast||flight(r)?.nativeFast),arc:!!r.auto?.arc,uncertain:!!r.auto?.assessment&&r.auto.assessment.kind!=='play',recover:!!r.auto?.exchange?.recovered,bounds:!!r.auto?.exchange?.conflict,gap:!!(flight(r)?.bridges?.length||flight(r)?.forecast?.length),ball:ballMismatch(r),fault:!!flight(r)?.label,out:flight(r)?.label==='out',net:flight(r)?.label==='net',miss:flight(r)?.label==='miss',pair:paired(r),serve:serveMismatch(r),priority:r.check && (r.conflict||ballMismatch(r)||serveMismatch(r)||!r.auto?.heard||r.auto.support<.7),check:r.check,conflict:r.conflict,call:r.ev.kind==='call',estimate:r.ev.kind==='estimate'})[el('filter').value];
   el('filter').onchange=()=>select(queue()[0]?.i??index);
   el('points').onclick=e=>{
     const btn=e.target.closest('button');
@@ -372,7 +436,7 @@ function createStudio(app) {
   function renderCheck(){
     const {d,rows,checks,conflicts,names}=info;
     const n=rows.length,r=rows[index];
-    put('guide','在回合結束時記下時間，聽到報分後暫停。依 '+names[0]+'、'+names[1]+' 的順序填寫，系統會依比分判斷得分方。');
+    put('guide',current().voice?.silent?'在「未計分片段」選取漏球即可補記得分。':'在回合結束時記下時間，聽到報分後暫停。依 '+names[0]+'、'+names[1]+' 的順序填寫，系統會依比分判斷得分方。');
     el('head').innerHTML='<div class="st-between"><b>'+esc(names[0])+'　'+d.gm+' – '+d.go+'　'+esc(names[1])+'</b><span class="cap">'+n+' 分</span></div>'+
       '<div class="st-meter"><i style="width:'+(n?100*(n-checks)/n:0)+'%"></i></div>'+
       '<div class="cap">'+(n?'<em>報分 '+total(rows,x=>x.status==='報分')+'</em>　暫估 '+total(rows,x=>x.status==='暫估')+'　試判 '+total(rows,x=>x.status==='試判')+'　待核對 '+checks+'（含 '+conflicts+' 筆衝突）':'展開上方自動計分，或到「記分」記分。')+'</div>';
@@ -455,6 +519,30 @@ function createStudio(app) {
     m.voice.skipped.sort((a,b)=>a.t_end-b.t_end);
     m.points.splice(index,1);afterStructureEdit();
   };
+  // Manual recovery is not a spoken score. Preserve the frozen draft
+  // and every earlier confirmed score even when the running total shifts.
+  function recoverSkipped(item,winner){
+    const m=current(),t=item?.t_end,skip=m.voice?.skipped;
+    if(warn()||!Array.isArray(skip)||!skip.includes(item)||!['me','op'].includes(winner))return;
+    if(!ready()||app.sample())return toast('請先配對原片。');
+    if(!validTime(t)||t>P.duration||m.points.some(p=>!validTime(p.t_end)||Math.abs(p.t_end-t)<.15))
+      return toast('時間重複或超出影片，請先核對。');
+    let i=m.points.findIndex(p=>p.t_end>t);
+    if(i<0)i=m.points.length;
+    const prev=app.deriveFor({...m,points:m.points.slice(0,i)});
+    if(prev.matchOver)return toast('此時比賽已結束，請先核對賽制及比分。');
+    const a=prev.a+Number(winner==='me'),b=prev.b+Number(winner==='op');
+    const start=Math.max(0,m.points[i-1]?.t_end||0,item.t_start);
+    if(!validTime(start)||start>=t)return toast('起訖有重疊，請先核對時間。');
+    if(!confirm(number(t)+' 補記'+(winner==='me'?'我方':'對手')+'得分，第 '+prev.game+' 局 '+a+'–'+b+'。要重新計算後續比分嗎？'))return;
+    stop();video.pause();
+    const point={t_start:start,t_end:t,winner,end_type:null,reason:null,note:'',rally:null,
+      review:{kind:'confirmed',at:null,game:prev.game,a,b}};
+    m.points.splice(i,0,point);
+    skip.splice(skip.indexOf(item),1);
+    el('filter').value='all';index=i;afterStructureEdit();
+    toast(info.conflicts?'已補記，請核對後續比分衝突。':'已補記為人工確認。');
+  }
   function afterStructureEdit(){
     if(!low())el('filter').value='all';
     app.changed();
@@ -483,7 +571,7 @@ function createStudio(app) {
         if(p.auto){
           voice.learn(p,true);
           p.auto.timeEdited=true;
-          delete p.auto.exchange;delete p.auto.meLeft;delete p.auto.rewind;delete p.auto.terminal;delete p.auto.players;delete p.auto.cluster;delete p.auto.gesture;delete p.auto.pose;delete p.auto.poseConflict;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
+          delete p.auto.startOnly;delete p.auto.arc;delete p.auto.assessment;delete p.auto.exchange;delete p.auto.meLeft;delete p.auto.rewind;delete p.auto.terminal;delete p.auto.players;delete p.auto.cluster;delete p.auto.gesture;delete p.auto.pose;delete p.auto.poseConflict;delete p.auto.swing;delete p.auto.revision;delete p.auto.contact;delete p.auto.ball;delete p.auto.flight;delete p.auto.speech;delete p.auto.spokenAt;delete p.auto.event;
         }
         delete p.ball;
       }
@@ -520,12 +608,14 @@ function createStudio(app) {
   for(const [id,k] of Object.entries({time:'time',use:'call',confirm:'confirmed',flip:'flip',estimate:'estimate'}))el(id).onclick=()=>edit(k);
   el('mark').onclick=()=>{if(ready())el('call').value=P.time.toFixed(2);else toast('請先載入原片。');};
   el('csv').onclick=()=>{
-    const rows=[['局','局內第幾分','回合結束秒數','得分方',...info.names,'依據','報分秒數','待核對','備註','軌跡段數','疑似落點（秒／側）','疑似失誤','球路推測得分方','信心','優先核對','判讀提示','門檻','末段球路起始側','側拍模型得分側','雙方同框']];
+    const rows=[['局','局內第幾分','回合結束秒數','得分方',...info.names,'依據','報分秒數','待核對','備註','軌跡段數','疑似落點（秒／側）','疑似失誤','球路推測得分方','信心','優先核對','判讀提示','門檻','末段球路起始側','側拍模型得分側','雙方同框','回合分類','有效回合分數','得分可靠度分數','推估落點秒','長向公尺','寬向公尺','推估誤差公尺']];
     for(const r of info.rows)rows.push([r.game,r.no,r.t_end,info.names[won(r)?0:1],r.after_me,r.after_op,r.status,r.ev.at,r.check?'是':'否',r.note,
       flight(r)?.paths?.length,flight(r)?.landings?.map(h=>h.t+'／'+(h.side==='left'?'左':'右')).join('、'),
       faults[flight(r)?.label]||'',flight(r)?.winner?info.names[flight(r).winner==='me'?0:1]:'',
       Confidence.rate(r)?.score,Confidence.selected(r,limit())?'是':'否',Confidence.rate(r)?.why.join('、'),limit(),
-      r.auto?.terminal?.striker||'',r.auto?.terminal?.x?r.auto.terminal.side:'',r.auto?.players?(paired(r)?'是':'否'):'']);
+      r.auto?.terminal?.striker||'',r.auto?.terminal?.x?r.auto.terminal.side:'',r.auto?.players?(paired(r)?'是':'否'):'',
+      ({play:'有效候選',transfer:'疑似送球',fragment:'疑似尾段',unclear:'存疑'})[r.auto?.assessment?.kind]||'',
+      r.auto?.assessment?.valid,r.auto?.assessment?.trust,r.auto?.arc?.t,r.auto?.arc?.x,r.auto?.arc?.y,r.auto?.arc?.uncertainty]);
     app.saveBlob(stem()+'-核對表.csv',csvText(rows),'text/csv');
   };
 
@@ -647,7 +737,7 @@ function createStudio(app) {
       aborter=null;el('dialog').close();
     }
   };
-  const voice=voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit});
+  const voice=voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit,recoverSkipped});
   $('voice-open').onclick=()=>{
     $('tab-studio').click();choose('check');$('voice-box').open=true;
     $('voice-box').querySelector('summary').focus({preventScroll:true});

@@ -66,12 +66,16 @@ const TableBall=(()=>{
     const stable=band.slice(Math.floor(band.length*.35),Math.ceil(band.length*.9));
     const left=median(stable.map(p=>p.lo)),right=median(stable.map(p=>p.hi));
     if(right-left>710||right-left<325||best.span>82)return null;
-    return {x:(left+right)/2,y:band.at(-1).y,depth:band.length*2,half:(right-left)*.53};
+    const span=rows=>median(rows.map(a=>a.hi-a.lo));
+    const topWidth=span(band.slice(2,Math.ceil(band.length*.28)));
+    const bottomWidth=span(band.slice(Math.floor(band.length*.72),-1));
+    const taper=Math.max(0,Math.min(.28,1-topWidth/bottomWidth));
+    return {taper,x:(left+right)/2,y:band.at(-1).y,depth:band.length*2,half:(right-left)*.53};
   }
   function sideTable(samples){
     if(!samples?.length)return null;
     const table={m:0};
-    for(const k of ['x','y','depth','half'])table[k]=median(samples.map(p=>p[k]));
+    for(const k of ['x','y','depth','half','taper'])table[k]=median(samples.map(p=>p[k]));
     return table;
   }
   function sampler(model,onFrame,offset,monitor,side=false,dim=false,native=false){

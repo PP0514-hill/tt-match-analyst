@@ -98,7 +98,7 @@ const Rally=(()=>{
     }
     return counts;
   }
-  const tags={boundary:'疑似整段漏球',let:'疑似重發',short:'短球待查',warm:'疑似熱身',pickup:'疑似撿球或送球',background:'疑似鄰桌干擾',overlap:'與計分回合重疊',unclear:'證據不足'};
+  const tags={transfer:'疑似送球',fragment:'疑似回合尾段',boundary:'疑似整段漏球',let:'疑似重發',short:'短球待查',warm:'疑似熱身',pickup:'疑似撿球或送球',background:'疑似鄰桌干擾',overlap:'與計分回合重疊',unclear:'證據不足'};
   function standalone(groups,surface,weights=null,frames=[],exchange=null){
     const rallies=[],skipped=[],times=[],ends=[];
     for(const g of groups){

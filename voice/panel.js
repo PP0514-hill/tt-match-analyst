@@ -1,8 +1,8 @@
-function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit}) {
+function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit,recoverSkipped}) {
   const {current,source,video,$}=app;
   const ui=name=>$('voice-'+name);
   const say=msg=>ui('state').textContent=msg;
-  let profile,job,base,candidate,session,hasExchange=false,hasFinish=false,hasTime=false,hasVenueModel=false;
+  let profile,job,base,candidate,session,hasDecision=false,hasExchange=false,hasFinish=false,hasTime=false,hasVenueModel=false;
   const format=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   function db(action,value){
     return new Promise((resolve,reject)=>{
@@ -158,7 +158,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
     for(const o of ui('engine').options)o.disabled=o.value==='action'?!action:o.value==='pro'?!pro:o.value==='zh'?!zh:o.value==='ai'?!ai:!fusion&&o.value!=='audio';
     ui('engine').value=action?'action':pro?'pro':zh?'zh':ai?'ai':fusion?'track':'audio';
     updateTip();
-    ui('profile').textContent=profile?(profile.byteLength>actionBytes?(hasExchange?'已載入 v27 逐幀追蹤與回合模型':hasFinish?'已載入 v26 跨場地得分模型':hasTime?'已載入 v25 · 更換 v26 可啟用末拍判分':hasVenueModel?'已載入 v23 · 換用 v26 可啟用末拍判分':'跨場地判讀請更換 v26 辨識檔'):action?'已載入 v18 揮拍與球路辨識檔':pro?'已載入 v17 人聲與末拍辨識檔':zh?'已載入 v16 中文報分辨識檔':ai?'已載入桌球 AI 辨識檔':fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
+    ui('profile').textContent=profile?(profile.byteLength>actionBytes?(hasDecision?'已載入 v28 回合分類與落點模型':hasExchange?'已載入 v27 · 換用 v28 可啟用回合分類':hasFinish?'已載入 v26 跨場地得分模型':hasTime?'已載入 v25 · 更換 v26 可啟用末拍判分':hasVenueModel?'已載入 v23 · 換用 v26 可啟用末拍判分':'跨場地判讀請更換 v26 辨識檔'):action?'已載入 v18 揮拍與球路辨識檔':pro?'已載入 v17 人聲與末拍辨識檔':zh?'已載入 v16 中文報分辨識檔':ai?'已載入桌球 AI 辨識檔':fusion?'已載入影像與報分辨識檔':'已載入聲音辨識檔'):'第一次使用請選取 .ttvoice 檔';
     ui('forget').hidden=!profile;
     ui('pick').textContent=profile?'更換辨識檔':'匯入辨識檔';
   }
@@ -169,7 +169,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
     ui('autoScene').parentElement.hidden=!hasFinish;
     ui('orientation').hidden=!automatic&&!ui('profileSide').checked&&!ui('judge').checked&&!ui('cards').checked;
     const view=automatic?'自動辨識鏡位':ui('profileSide').checked?'無分牌側拍':ui('judge').checked?'多桌斜拍與裁判手勢':ui('multi').checked?'多桌斜拍':ui('cards').checked?'翻分牌':'一般斜拍';
-    const detector=hasExchange&&!ui('cards').checked?'逐幀追球與回合起訖':hasVenueModel&&view!=='一般斜拍'?'跨場地模型':'原鏡位模型';
+    const detector=hasDecision&&!ui('cards').checked?'回合分類與末拍落點':hasExchange&&!ui('cards').checked?'逐幀追球與回合起訖':hasVenueModel&&view!=='一般斜拍'?'跨場地模型':'原鏡位模型';
     ui('tip').textContent=ui('engine').value==='action'?
       view+' · '+detector+'。'+(
       automatic?'側拍請設定開局位置。斜拍會結合聲音與影像。':ui('profileSide').checked?'側拍依球路判分，請核對短球與失誤。':ui('multi').checked?'追蹤前景球桌，排除鄰桌亮點與動作。':ui('cards').checked?'請確認左牌對應左側球員，換局時需特別核對。':'固定橫拍，近端在左、遠端在右。'):
@@ -187,7 +187,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
   }
   db('get').then(async p=>{
     const data=p?.byteLength>actionBytes?await Validation.manifest(p,actionBytes):null;
-    if(!profile){hasExchange=!!data?.exchange;hasFinish=!!data?.finishWeights;hasTime=!!data?.sequence;hasVenueModel=!!data?.weights;profile=p;updateProfile();}
+    if(!profile){hasDecision=!!data?.decision;hasExchange=!!data?.exchange;hasFinish=!!data?.finishWeights;hasTime=!!data?.sequence;hasVenueModel=!!data?.weights;profile=p;updateProfile();}
   }).catch(()=>say('請重新匯入本機辨識檔。'));
   ui('pick').onclick=()=>ui('file').click();
   ui('file').onchange=async e=>{
@@ -200,13 +200,13 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
           !new Float32Array(bytes,8,(Math.min(bytes.byteLength,actionBytes)-8)/4).every(x=>Number.isFinite(x)&&Math.abs(x)<1000))
         throw Error('這份辨識檔損壞或版本不相符。');
       const info=bytes.byteLength>actionBytes?await Validation.manifest(bytes,actionBytes):null;
-      hasExchange=!!info?.exchange;hasFinish=!!info?.finishWeights;hasTime=!!info?.sequence;hasVenueModel=!!info?.weights;
+      hasDecision=!!info?.decision;hasExchange=!!info?.exchange;hasFinish=!!info?.finishWeights;hasTime=!!info?.sequence;hasVenueModel=!!info?.weights;
       reset();profile=bytes;updateProfile();say('已載入，請確認首發和報分順序。');
       await db('put',bytes).catch(()=>say('這次可用，瀏覽器無法儲存辨識檔。'));
     }catch(e){say(e.message);}
   };
   ui('forget').onclick=async()=>{
-    try{await db('delete');reset();profile=null;hasExchange=hasFinish=hasTime=hasVenueModel=false;updateProfile();say('已移除本機辨識檔。');}
+    try{await db('delete');reset();profile=null;hasDecision=hasExchange=hasFinish=hasTime=hasVenueModel=false;updateProfile();say('已移除本機辨識檔。');}
     catch{say('瀏覽器無法移除儲存的辨識檔。');}
   };
   function running(on){
@@ -393,6 +393,11 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
           if(!isolated&&key)opts.boundaryCache={key,id};
           opts.exchange=Exchange.analyse(grid,opts.ball,model.w,sampler.decoded(),opts.boundaryCache);
           opts.exchange.stats.adapted=model.n;
+          if(record.decision){
+            opts.decision=record.decision;
+            opts.objects.decision={digest:record.decisionDigest};
+            if(auditMeta)Object.assign(auditMeta,{stage:18,decision:record.decisionDigest});
+          }
           opts.objects.exchange={...opts.exchange.stats,digest:record.exchangeDigest};
           if(auditMeta)auditMeta.exchange=record.exchangeDigest;
         }
@@ -400,7 +405,7 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
         if(cards&&opts.court.signals.length===0)throw Error('找不到翻分，請檢查框選位置及白色分牌。');
       }
       say(opts.silent?'無可用音軌，正在分析畫面。':'正在載入辨識引擎，首次約需下載 30 MB。');
-      const worker=task.worker=opts.silent?{terminate(){}}:new Worker('voice/recognize.js?v=27');
+      const worker=task.worker=opts.silent?{terminate(){}}:new Worker('voice/recognize.js?v=28');
       worker.onerror=()=>fail(Error('無法啟動本機引擎，請從正式網站用桌面 Chrome 重試。'));
       worker.onmessage=async({data})=>{
         if(job!==task)return;
@@ -449,6 +454,10 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
           const result=Confidence.evaluate(TableVoice.decode,data.raw,opts);
           if(opts.exchange){
             Exchange.annotate(result,opts.exchange,opts.objects.exchange);
+            if(opts.decision){
+              Object.assign(opts.objects.decision,Decision.annotate(result,opts));
+              delete opts.decision;
+            }
             Confidence.sequence(result.points);
             // Keep the per-point evidence in the draft, release full-video tracks.
             delete opts.exchange;
@@ -604,6 +613,8 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
     category.hidden=tagCounts.size<2;
     category.value=!category.hidden&&tagCounts.has(previous)?previous:'';
     category.onchange=()=>{
+      ui('restore').hidden=true;
+      ui('restoreMe').onclick=ui('restoreOp').onclick=null;
       for(const b of ui('other').children)b.hidden=!!category.value&&b.dataset.tag!==category.value;
     };
     ui('other').replaceChildren();
@@ -611,7 +622,15 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
       if(!Number.isFinite(item?.t_end)||!Number.isFinite(item.t_start))continue;
       const btn=document.createElement('button');
       btn.className='btn small';btn.textContent='▶ '+format(item.t_end)+(Object.hasOwn(Rally.tags,item.tag)?' '+Rally.tags[item.tag]:'')+(item.stroke?' 有揮拍':'')+(item.event==='manualLet'?' 已標重發':item.tag?'':item.event==='repeat'?' 疑似重發':item.event==='missing'?' 疑似漏球':'');
-      btn.onclick=()=>play([{start:Math.max(0,item.t_start-1),end:item.t_end+4}]);
+      btn.onclick=()=>{
+        if(warn())return;
+        if(!ready())return app.toast('請先配對原片。');
+        ui('restore').hidden=false;
+        ui('restoreTime').textContent=format(item.t_end);
+        ui('restoreMe').onclick=()=>recoverSkipped(item,'me');
+        ui('restoreOp').onclick=()=>recoverSkipped(item,'op');
+        play([{start:Math.max(0,item.t_start-1),end:item.t_end+4}]);
+      };
       btn.dataset.tag=tagOf(item);
       ui('other').append(btn);
     }
@@ -724,6 +743,9 @@ function voicePanel({app,ready,play,stop,select,switchTo,warn,afterStructureEdit
             if(old.auto.poseConflict)p.auto.poseConflict=true;
           }
           if(old.auto?.event)p.auto.event=old.auto.event;
+          if(old.auto?.arc)p.auto.arc=old.auto.arc;
+          if(old.auto?.assessment)p.auto.assessment=old.auto.assessment;
+          if(old.auto?.startOnly)p.auto.startOnly=true;
           if(old.auto?.exchange)p.auto.exchange=old.auto.exchange;
           if(old.auto?.players)p.auto.players=old.auto.players;
           if(old.auto?.ball?.nativePaths&&p.auto.ball){

@@ -13,10 +13,19 @@ const Confidence=(()=>{
       a.view?.clear&&a.view.left===a.view.expectedLeft&&(!a.ball?.winner||a.ball.winner===p.winner)&&
       !a.gesture&&!a.terminal&&!a.timeEdited&&!a.revision&&!a.trace&&!a.event&&!a.unfamiliar&&!p.backtrack);
   }
+  // Start uncertainty affects playback, but by itself should not force
+  // a winner check when the ending and independent evidence are steady.
+  function boundary(p){
+    const a=p.auto;
+    return a.exchange?.conflict&&!(a.startOnly&&!p.backtrack&&!a.poseConflict&&
+      !a.timeEdited&&a.dissent===0&&a.support>=.94&&
+      (agreement(p)||a.direct&&Array.isArray(a.heard)&&a.heard[0]===p.review?.a&&a.heard[1]===p.review?.b));
+  }
   function force(p){
     const a=p.auto;
     return !!(a&&(a.poseConflict&&!agreement(p)||a.gesture&&!(a.cardStable||a.corroborated)||
-      a.terminal?.projected||a.terminal?.rescued||a.exchange?.conflict||a.rewind||a.trace||a.unfamiliar||a.timeEdited||a.revision||a.event||a.cluster));
+      a.terminal?.projected||a.terminal?.rescued||boundary(p)||a.terminal?.adjusted||
+      a.assessment&&a.assessment.kind!=='play'||a.rewind||a.trace||a.unfamiliar||a.timeEdited||a.revision||a.event||a.cluster));
   }
   function sequence(points){
     // Adjacent ambiguous estimates deserve one look even when the
@@ -36,12 +45,23 @@ const Confidence=(()=>{
     let value=Math.min(100,Math.max(0,Number.isFinite(a.support)?100*a.support:0));
     const why=[];
     if(a.rewind)return {score:35,why:['後續比分支持修正，請核對整段']};
-    if(a.exchange?.conflict)return {score:33,why:['不同訊號的回合起訖不一致']};
+    if(a.terminal?.adjusted)return {score:30,why:['末拍空間推估與初判不同']};
+    if(boundary(p))return {score:33,why:['不同訊號的回合起訖不一致']};
     if(a.terminal?.projected)return {score:31,why:['推算可能越過端線，請看原片確認']};
     if(a.terminal?.rescued)return {score:32,why:['逐幀球路與回合模型補回，請確認是否得分']};
     if(a.terminal){
       const e=a.terminal,side=(p.winner==='me')===(a.flight?.meLeft??a.meLeft)?'left':'right';
       const supported=e.strong&&e.side===side&&!a.timeEdited&&!a.poseConflict&&!a.trace&&!a.unfamiliar;
+      const q=a.assessment;
+      if(q&&e.x&&Number.isInteger(q.trust)){
+        const clean=e.side===side&&!a.timeEdited&&!a.poseConflict&&!a.trace&&!a.unfamiliar&&
+          !a.revision&&!a.event&&!p.backtrack&&q.kind==='play'&&!e.retimed;
+        const ok=clean&&(supported&&q.trust>=70||q.trust>=85&&q.valid>=90&&e.turns>=2);
+        const cue=q.kind!=='play'?'回合完整性存疑':!clean?'證據有分歧':ok?'回合與末拍證據吻合':'得分方向待核對';
+        // Map reliability to the existing priority scale. Never display
+        // fitted scores as verified accuracy, or bypass a manual flag.
+        return {score:ok?Math.min(82,q.trust-8):Math.min(42,Math.round(q.trust*.48)),why:[cue]};
+      }
       if(e.x){
         const hint=({miss:'末段未見有效回擊',out:'末拍疑似出界',net:'末拍疑似掛網'})[e.fault];
         return {score:supported?68:Math.min(36,Math.round(value)),
@@ -107,7 +127,9 @@ const Confidence=(()=>{
     const groups=(opts.judgeSide||visualOnly)?rally.bursts(opts.ball,board||side):[];
     let result=visualOnly&&!opts.times?{points:[],skipped:[]}:decode(raw,opts);
     if(side&&!opts.times&&!opts.locks){
-      const plan=rally.standalone(groups,opts.ball.surface,opts.finishWeights,opts.ball.frames,opts.exchange);
+      const initial=rally.standalone(groups,opts.ball.surface,opts.finishWeights,opts.ball.frames,opts.exchange);
+      const plan=opts.decision?(typeof module!=='undefined'?require('./decision.js'):Decision)
+        .screen(initial,groups,opts.ball.surface,opts.exchange,opts.decision,opts.finishWeights,opts.ball.frames):initial;
       opts.ends=plan.ends;
       if(plan.times.length)result=decode(raw,{...opts,times:plan.times});
       result.skipped=plan.skipped;

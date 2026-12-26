@@ -94,3 +94,14 @@ body[data-tab=studio] #btnUndo{display:none}
 #voice-camera summary{cursor:pointer;font-size:14px}
 #st-quality:empty{display:none}
 #st-path{font-variant-numeric:tabular-nums}
+
+#st-arc:not([hidden]){display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:8px;background:#fff;color:#174940;text-align:left;margin-top:10px;padding:8px;font:inherit;font-size:13px;line-height:1.55;cursor:pointer}
+#st-arc canvas{width:clamp(84px,34%,144px);height:auto}
+#st-arc:is(:hover,:focus-visible){outline:2px solid #368376}
+#st-arc canvas+span{min-width:0;overflow-wrap:anywhere}
+
+#voice-restore[hidden]{display:none!important}
+#voice-restore{padding:5px 0 12px;border-bottom:1px solid #ddd;margin:4px 0 10px}
+
+#st-arcView:not([hidden]){display:flex;align-items:center;justify-content:space-between;margin-top:9px;gap:6px}
+#pane-studio #st-facing{color:#174940;border:none;border-bottom:1px solid currentColor;border-radius:0;padding:3px 0;min-height:32px;font:inherit;background:transparent}

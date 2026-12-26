@@ -17,7 +17,7 @@ const Validation=(()=>{
     if(bytes.byteLength===length)return {model};
     try{
       const record=JSON.parse(new TextDecoder().decode(bytes.slice(length)));
-      if(record.exchange!==undefined||record.finishWeights!==undefined||record.sequence!==undefined||record.weights!==undefined)throw Error();
+      if(record.decision!==undefined||record.exchange!==undefined||record.finishWeights!==undefined||record.sequence!==undefined||record.weights!==undefined)throw Error();
       if(record.publicNet!==undefined||record.detector!==undefined){
         if(typeof record.publicNet!=='string'||record.publicNet.length>22000)throw Error();
         const raw=Uint8Array.from(atob(record.publicNet),s=>s.charCodeAt(0));
@@ -47,6 +47,13 @@ const Validation=(()=>{
         record.exchange=new Float32Array(raw.buffer);
         if(!record.exchange.every(x=>Number.isFinite(x)&&Math.abs(x)<100))throw Error();
       }
+      if(record.decisionNet!==undefined||record.decisionDigest!==undefined){
+        if(!record.exchange||typeof record.decisionNet!=='string'||record.decisionNet.length!==128)throw Error();
+        const raw=Uint8Array.from(atob(record.decisionNet),c=>c.charCodeAt(0));
+        if(raw.length!==96||await hash(raw)!==record.decisionDigest)throw Error();
+        record.decision=new Float32Array(raw.buffer);
+        if(!record.decision.every(x=>Number.isFinite(x)&&Math.abs(x)<20))throw Error();
+      }
       if(record.version===19&&record.model===model&&[record.training,record.development].every(
         list=>Array.isArray(list)&&list.every(x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x))))return record;
     }catch{}
@@ -62,8 +69,9 @@ const Validation=(()=>{
   async function freeze(meta,result){
     const rows=result.points.map(p=>({t:p.t_end,w:p.winner,c:p.auto.confidence,
       ...(meta.stage>=17?{start:p.t_start,meLeft:p.auto.meLeft,exchange:p.auto.exchange}:{}),
+      ...(meta.stage===18?{assessment:p.auto.assessment,arc:p.auto.arc,adjusted:!!p.auto.terminal?.adjusted}:{}),
       force:meta.stage>=14?confidence.force(p):!!(p.auto.gesture&&!(p.auto.cardStable||p.auto.corroborated)||p.auto.poseConflict||p.auto.revision||p.auto.event||p.auto.trace||p.auto.unfamiliar),game:p.review.game,a:p.review.a,b:p.review.b}));
-    const data={...meta,version:meta.stage===17?27:meta.stage===16?26:meta.stage===15?25:meta.stage===14?24:meta.stage===13?23:meta.stage===12?22:meta.court?21:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length+(result.quality?.unpaired||0)};
+    const data={...meta,version:meta.stage===18?28:meta.stage===17?27:meta.stage===16?26:meta.stage===15?25:meta.stage===14?24:meta.stage===13?23:meta.stage===12?22:meta.court?21:result.quality?20:19,quality:result.quality,created:new Date().toISOString(),rows,skipped:result.skipped.length+(result.quality?.unpaired||0)};
     return {data,checksum:await hash(utf(JSON.stringify(data)))};
   }
   function reference(data,ref,partial){
@@ -92,7 +100,7 @@ const Validation=(()=>{
   }
   async function compare(audit,ref,limit=85,partial=false){
     const data=audit?.data;
-    if(!data||![19,20,21,22,23,24,25,26,27].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
+    if(!data||![19,20,21,22,23,24,25,26,27,28].includes(data.version)||await hash(utf(JSON.stringify(data)))!==audit.checksum)
       throw Error('原始判分紀錄不完整，請重新驗證。');
     const truth=reference(data,ref,partial),edges=[];
     // For a marked prefix only, score predictions up to the last labelled
